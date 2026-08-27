@@ -1,0 +1,36 @@
+# Fraud Intelligence Graph - Python dependencies
+#
+#   pip install -r requirements.txt
+#
+# The canonical declaration is pyproject.toml; this file mirrors it for
+# environments that expect a requirements file.
+
+# ---------------------------------------------------------------- core
+networkx>=3.0            # graph algorithms over the temporal projection
+numpy>=1.24
+pandas>=2.0              # access-log and enrichment file parsing
+pydantic>=2.0            # API request/response contracts
+pyyaml>=6.0              # declarative rule definitions
+
+# ------------------------------------------------------ ip intelligence
+requests>=2.31           # IPQualityScore HTTP client
+geoip2>=4.8              # MaxMind GeoLite2 reader (offline .mmdb lookup)
+maxminddb>=2.5           # geoip2 backend
+python-dotenv>=1.0       # loads .env for provider keys
+
+# ------------------------------------------------------------------ api
+fastapi>=0.110
+uvicorn>=0.25
+python-multipart>=0.0.9  # form parsing for FastAPI
+
+# ------------------------------------------- excel access-log ingestion
+openpyxl>=3.1            # reads the .xlsx access-log exports
+
+# ------------------------------------------------------------ optional
+# Machine learning layer, not yet wired into the pipeline:
+# scikit-learn>=1.3
+# lightgbm>=4.0
+# shap>=0.44
+
+# ---------------------------------------------------------------- dev
+pytest>=8.0

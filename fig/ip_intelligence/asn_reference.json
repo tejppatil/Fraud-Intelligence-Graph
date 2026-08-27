@@ -1,0 +1,374 @@
+{
+  "_meta": {
+    "description": "Static ASN reference for India-facing retail payment traffic. Used by the offline provider and by the rule layer, which needs a classification that is cheap, fast and explainable without a network round trip.",
+    "usage": "Categories are risk *context*, never verdicts. A datacenter ASN is normal for a corporate VPN egress; a commercial VPN is an ordinary consumer product. Weighting lives in scoring.py, not here.",
+    "prefixes": "Where present, prefixes let the offline provider resolve an address to an ASN with no external call. The lists are representative, not exhaustive: they cover the ranges most often seen in retail payment traffic. Extend them freely.",
+    "version": "2026.08.1",
+    "sources": "Public ASN registrations and published cloud IP ranges. The observed_proxy_pool entries were measured in this project's own access-log telemetry."
+  },
+  "trusted_in_isp": {
+    "_note": "Indian consumer ISPs and mobile carriers. Traffic from these is the expected case for a retail payment user and carries no elevated weight. Many are carrier-grade NAT, so a shared address here means far less than a shared address on a fixed line.",
+    "entries": [
+      {
+        "asn": "AS55836",
+        "name": "Reliance Jio Infocomm",
+        "type": "mobile",
+        "cgnat_likely": true,
+        "prefixes": [
+          "49.36.0.0/14",
+          "49.40.0.0/13",
+          "103.53.0.0/22"
+        ]
+      },
+      {
+        "asn": "AS45609",
+        "name": "Bharti Airtel (mobile)",
+        "type": "mobile",
+        "cgnat_likely": true
+      },
+      {
+        "asn": "AS24560",
+        "name": "Bharti Airtel (broadband)",
+        "type": "residential",
+        "prefixes": [
+          "122.176.0.0/12",
+          "223.176.0.0/12",
+          "117.240.0.0/12"
+        ]
+      },
+      {
+        "asn": "AS9498",
+        "name": "Bharti Airtel Ltd",
+        "type": "residential",
+        "prefixes": [
+          "125.16.0.0/12",
+          "182.64.0.0/12"
+        ]
+      },
+      {
+        "asn": "AS55410",
+        "name": "Vodafone Idea",
+        "type": "mobile",
+        "cgnat_likely": true,
+        "prefixes": [
+          "103.53.0.0/22",
+          "42.104.0.0/13"
+        ]
+      },
+      {
+        "asn": "AS9829",
+        "name": "BSNL National Internet Backbone",
+        "type": "residential",
+        "prefixes": [
+          "117.192.0.0/10",
+          "59.88.0.0/13",
+          "218.248.0.0/15"
+        ]
+      },
+      {
+        "asn": "AS17813",
+        "name": "MTNL Mumbai",
+        "type": "residential",
+        "prefixes": [
+          "59.160.0.0/13"
+        ]
+      },
+      {
+        "asn": "AS17488",
+        "name": "Hathway Cable & Datacom",
+        "type": "residential",
+        "prefixes": [
+          "49.44.0.0/14",
+          "106.51.0.0/16"
+        ]
+      },
+      {
+        "asn": "AS18209",
+        "name": "Atria Convergence (ACT Fibernet)",
+        "type": "residential",
+        "prefixes": [
+          "183.82.0.0/16",
+          "202.83.16.0/20"
+        ]
+      },
+      {
+        "asn": "AS4755",
+        "name": "Tata Communications",
+        "type": "residential",
+        "prefixes": [
+          "115.240.0.0/12",
+          "121.240.0.0/12"
+        ]
+      },
+      {
+        "asn": "AS45820",
+        "name": "Tata Teleservices",
+        "type": "residential"
+      },
+      {
+        "asn": "AS18101",
+        "name": "Reliance Communications",
+        "type": "residential"
+      },
+      {
+        "asn": "AS55644",
+        "name": "Idea Cellular",
+        "type": "mobile",
+        "cgnat_likely": true
+      },
+      {
+        "asn": "AS132453",
+        "name": "Excitel Broadband",
+        "type": "residential"
+      },
+      {
+        "asn": "AS133982",
+        "name": "Excell Media",
+        "type": "residential"
+      }
+    ]
+  },
+  "datacenter_hosting": {
+    "_note": "Cloud and hosting providers. A retail payment authorised from here is worth a look: an ordinary consumer device is not usually inside a datacenter. Corporate VPN egress is the common innocent explanation.",
+    "entries": [
+      {
+        "asn": "AS16509",
+        "name": "Amazon AWS",
+        "prefixes": [
+          "3.0.0.0/9",
+          "13.32.0.0/15",
+          "18.128.0.0/9",
+          "52.0.0.0/11",
+          "54.64.0.0/11",
+          "43.217.0.0/16",
+          "47.128.0.0/14"
+        ]
+      },
+      {
+        "asn": "AS14618",
+        "name": "Amazon AES",
+        "prefixes": [
+          "23.20.0.0/14",
+          "50.16.0.0/14",
+          "184.72.0.0/15"
+        ]
+      },
+      {
+        "asn": "AS15169",
+        "name": "Google LLC",
+        "prefixes": [
+          "8.34.208.0/20",
+          "35.184.0.0/13",
+          "104.196.0.0/14",
+          "142.250.0.0/15"
+        ]
+      },
+      {
+        "asn": "AS396982",
+        "name": "Google Cloud Platform",
+        "prefixes": [
+          "34.64.0.0/10",
+          "35.192.0.0/12"
+        ]
+      },
+      {
+        "asn": "AS8075",
+        "name": "Microsoft Azure",
+        "prefixes": [
+          "13.64.0.0/11",
+          "20.33.0.0/16",
+          "40.64.0.0/10",
+          "52.224.0.0/11"
+        ]
+      },
+      {
+        "asn": "AS14061",
+        "name": "DigitalOcean",
+        "prefixes": [
+          "104.131.0.0/16",
+          "138.68.0.0/16",
+          "159.65.0.0/16",
+          "165.227.0.0/16",
+          "167.71.0.0/16"
+        ]
+      },
+      {
+        "asn": "AS16276",
+        "name": "OVH SAS",
+        "prefixes": [
+          "51.68.0.0/14",
+          "51.75.0.0/16",
+          "141.94.0.0/16",
+          "162.19.0.0/16"
+        ]
+      },
+      {
+        "asn": "AS24940",
+        "name": "Hetzner Online",
+        "prefixes": [
+          "5.9.0.0/16",
+          "88.99.0.0/16",
+          "116.202.0.0/16",
+          "159.69.0.0/16"
+        ]
+      },
+      {
+        "asn": "AS13335",
+        "name": "Cloudflare",
+        "prefixes": [
+          "103.21.244.0/22",
+          "104.16.0.0/13",
+          "172.64.0.0/13",
+          "162.158.0.0/15"
+        ]
+      },
+      {
+        "asn": "AS20473",
+        "name": "Vultr / Choopa",
+        "prefixes": [
+          "45.32.0.0/16",
+          "108.61.0.0/16",
+          "149.28.0.0/16"
+        ]
+      },
+      {
+        "asn": "AS63949",
+        "name": "Akamai (Linode)",
+        "prefixes": [
+          "45.33.0.0/17",
+          "139.162.0.0/16",
+          "172.104.0.0/15"
+        ]
+      },
+      {
+        "asn": "AS45102",
+        "name": "Alibaba Cloud",
+        "prefixes": [
+          "47.74.0.0/15",
+          "47.236.0.0/14",
+          "8.208.0.0/12"
+        ]
+      },
+      {
+        "asn": "AS132203",
+        "name": "Tencent Cloud",
+        "prefixes": [
+          "43.128.0.0/14",
+          "119.28.0.0/16"
+        ]
+      },
+      {
+        "asn": "AS51167",
+        "name": "Contabo",
+        "prefixes": [
+          "144.91.0.0/16",
+          "161.97.0.0/16",
+          "173.212.192.0/18"
+        ]
+      },
+      {
+        "asn": "AS398324",
+        "name": "Censys scanning",
+        "prefixes": [
+          "162.142.125.0/24"
+        ]
+      }
+    ]
+  },
+  "vpn_provider": {
+    "_note": "Networks predominantly used by commercial VPN services. Using a VPN is an ordinary privacy choice and is deliberately weighted below datacenter and Tor.",
+    "entries": [
+      {
+        "asn": "AS136787",
+        "name": "TEFINCOM (NordVPN)",
+        "prefixes": [
+          "37.120.128.0/17",
+          "185.242.4.0/22"
+        ]
+      },
+      {
+        "asn": "AS9009",
+        "name": "M247 Ltd",
+        "prefixes": [
+          "37.19.192.0/18",
+          "82.102.16.0/20",
+          "185.180.12.0/22"
+        ]
+      },
+      {
+        "asn": "AS212238",
+        "name": "Datacamp Limited (CDN77)",
+        "prefixes": [
+          "138.199.0.0/16",
+          "143.244.32.0/19"
+        ]
+      },
+      {
+        "asn": "AS60068",
+        "name": "Datacamp Limited",
+        "prefixes": [
+          "89.187.160.0/19",
+          "185.180.220.0/22"
+        ]
+      },
+      {
+        "asn": "AS51852",
+        "name": "Private Layer",
+        "prefixes": [
+          "179.43.128.0/18"
+        ]
+      },
+      {
+        "asn": "AS198605",
+        "name": "AVAST Software (HMA)",
+        "prefixes": [
+          "45.86.200.0/22"
+        ]
+      },
+      {
+        "asn": "AS62240",
+        "name": "Clouvider",
+        "prefixes": [
+          "5.181.232.0/22",
+          "77.111.240.0/21"
+        ]
+      },
+      {
+        "asn": "AS206092",
+        "name": "IPXO",
+        "prefixes": [
+          "185.235.32.0/22"
+        ]
+      }
+    ]
+  },
+  "observed_proxy_pool": {
+    "_note": "Networks observed operating as rotating proxy pools in this project's own access-log telemetry: sequential addresses inside a single prefix used across sessions. Measured, not inherited from a vendor list.",
+    "entries": [
+      {
+        "asn": "AS135542",
+        "name": "Light Cloud Technology",
+        "country": "MY",
+        "prefixes": [
+          "209.209.87.0/24"
+        ],
+        "observed": "37 sequential addresses in use"
+      },
+      {
+        "asn": "AS140362",
+        "name": "Digisigma Pte Ltd",
+        "country": "SG",
+        "prefixes": [
+          "103.196.26.0/24"
+        ],
+        "observed": "26 sequential addresses in use"
+      }
+    ]
+  },
+  "tor_exit_hint": {
+    "_note": "Tor exit nodes change constantly and cannot be enumerated statically. This category exists so a live provider (IPQualityScore, or a downloaded exit list) can set the flag; the offline provider leaves is_tor as null rather than guessing false. Absence is not a negative finding.",
+    "entries": []
+  },
+  "home_country": "IN",
+  "home_country_name": "India"
+}

@@ -31,6 +31,12 @@ from ..analytics.trace import MoneyTrailEngine
 from ..config import SETTINGS
 from ..db.store import Store, epoch_to_iso
 from ..graph import FraudGraph
+from ..ip_intelligence import IpIntelligenceCache, compute_ip_features, score_ip_risk
+from ..ip_intelligence.schemas import (
+    IpCacheStatsSchema,
+    IpEnrichRequest,
+    IpEnrichResponse,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -48,7 +54,7 @@ app.add_middleware(
         "http://127.0.0.1:3001",
     ],
     allow_credentials=True,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -58,6 +64,7 @@ _state: dict[str, Any] = {
     "graph": None,
     "graph_built_at": None,
     "profiles": None,
+    "ip_cache": None,
 }
 
 
@@ -81,9 +88,20 @@ def get_profiles(store: Store) -> dict[str, dict]:
     return _state["profiles"]
 
 
+def get_ip_cache(store: Store) -> IpIntelligenceCache:
+    """One cache per process so the TTL and hit counters are shared across
+    requests rather than reset on every call."""
+    if _state["ip_cache"] is None:
+        _state["ip_cache"] = IpIntelligenceCache(store)
+    else:
+        _state["ip_cache"].store = store
+    return _state["ip_cache"]
+
+
 def invalidate() -> None:
     _state["graph"] = None
     _state["profiles"] = None
+    _state["ip_cache"] = None
 
 
 def _envelope(payload: Any, store: Store, completeness: dict | None = None) -> JSONResponse:
@@ -479,6 +497,60 @@ def api_intel(
             "accounts_truncated": len(everything) - len(accounts),
         },
     )
+
+
+@app.post("/api/ip/enrich", response_model=IpEnrichResponse,
+          tags=["ip-intelligence"],
+          summary="Enrich an address and score its origin risk")
+def api_ip_enrich(req: IpEnrichRequest) -> JSONResponse:
+    """Enrich one address, optionally with account behaviour, and score it.
+
+    The response is a risk *signal* with named reasons, never a verdict: a VPN,
+    datacenter or foreign address all have ordinary legitimate explanations, and
+    what the signal is worth is decided by the fusion engine alongside
+    everything else known about the subject.
+    """
+    store = get_store()
+    cache = get_ip_cache(store)
+
+    intel = cache.enrich(req.ip_address, force_refresh=req.force_refresh)
+    cache_meta = intel.pop("_cache", {})
+
+    features = None
+    if req.account_id:
+        known = store.scalar(
+            "SELECT COUNT(*) FROM accounts WHERE account_id = ?", (req.account_id,)
+        )
+        if not known:
+            raise HTTPException(404, f"unknown account {req.account_id}")
+        features = compute_ip_features(
+            store, req.account_id, time_window_minutes=req.window_minutes
+        )
+
+    risk = score_ip_risk(features, intel)
+
+    store.audit(
+        "api", "INVESTIGATOR", "IP_ENRICH", "ip", req.ip_address,
+        reason_code=req.account_id,
+        detail={"risk_score": risk["risk_score"], "provider": intel.get("source")},
+    )
+    store.conn.commit()
+
+    return JSONResponse({
+        "ip_address": req.ip_address,
+        "account_id": req.account_id,
+        "intelligence": intel,
+        "features": features.as_dict() if features else None,
+        "risk": risk,
+        "cache": cache_meta,
+        "provider": intel.get("source", "unknown"),
+    })
+
+
+@app.get("/api/ip/cache", response_model=IpCacheStatsSchema, tags=["ip-intelligence"],
+         summary="TTL cache statistics")
+def api_ip_cache_stats() -> JSONResponse:
+    return JSONResponse(get_ip_cache(get_store()).summary())
 
 
 @app.get("/api/health")

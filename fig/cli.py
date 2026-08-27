@@ -16,6 +16,7 @@ from .db.store import Store, epoch_to_iso
 from .generate import Generator, GeneratorConfig
 from .graph import FraudGraph
 from .ingest import Ingestor
+from .ip_intelligence import IpIntelligenceCache, compute_ip_features, score_ip_risk
 from .risk.fusion import FusionEngine
 from .risk.rules import RuleEngine
 
@@ -114,6 +115,26 @@ def cmd_analyse(args) -> int:
     print(f"  ruleset {engine.version}: {n_hits} hits ({n_supp} suppressed) "
           f"across {len(hits)} accounts")
 
+    print("scoring IP origin ...")
+    t = time.time()
+    ip_cache = IpIntelligenceCache(s)
+    ip_risk_by_account: dict[str, dict] = {}
+    accounts_with_sessions = {
+        r[0] for r in s.query("SELECT DISTINCT account_id FROM sessions")
+    }
+    for account in profiles:
+        if account not in accounts_with_sessions:
+            continue                      # no telemetry: source stays unavailable
+        feats = compute_ip_features(s, account, time_window_minutes=args.ip_window)
+        if not feats.addresses:
+            continue
+        intel = ip_cache.enrich(feats.addresses[0])
+        risk = score_ip_risk(feats, intel)
+        if risk["risk_score"] > 0:
+            ip_risk_by_account[account] = risk
+    print(f"  {len(ip_risk_by_account)} accounts with an IP-origin signal "
+          f"({time.time() - t:.1f}s); cache {ip_cache.summary()['session']}")
+
     print("fusing risk ...")
     fusion = FusionEngine()
     # alerts reference risk_scores, so they are cleared first
@@ -123,10 +144,12 @@ def cmd_analyse(args) -> int:
     for account in profiles:
         rh = hits.get(account, [])
         fd = findings.get(account, [])
-        if not rh and not fd:
+        ipr = ip_risk_by_account.get(account)
+        if not rh and not fd and not ipr:
             continue
         scores[account] = fusion.fuse(
-            account, profiles[account], rh, fd, engine.version
+            account, profiles[account], rh, fd, engine.version,
+            ip_risk=ip_risk_by_account.get(account),
         )
     fusion.persist(s, scores)
     n_alerts = fusion.raise_alerts(s, scores)
@@ -425,6 +448,8 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--window", default="24h", choices=["24h", "7d", "30d"])
     q.add_argument("--as-of-mode", dest="as_of_mode", default="PEAK",
                    choices=["PEAK", "ACTIVITY", "GLOBAL"])
+    q.add_argument("--ip-window", dest="ip_window", type=int, default=60,
+                   help="look-back window in minutes for IP-origin features")
     q.set_defaults(func=cmd_analyse)
 
     q = sub.add_parser("queue", help="ranked investigation queue")

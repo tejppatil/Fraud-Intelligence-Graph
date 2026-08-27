@@ -108,6 +108,9 @@ CREATE TABLE IF NOT EXISTS ip_addresses (
     cgnat_suspected INTEGER NOT NULL DEFAULT 0,
     geo_region      TEXT,
     geo_country     TEXT,
+    geo_city        TEXT,
+    latitude        REAL,
+    longitude       REAL,
     hostname        TEXT,
     account_count   INTEGER NOT NULL DEFAULT 0,
     -- external intelligence provenance: an address may be carried on a
@@ -267,6 +270,31 @@ CREATE TABLE IF NOT EXISTS ground_truth (
 );
 CREATE INDEX IF NOT EXISTS idx_gt_network ON ground_truth(network_id);
 CREATE INDEX IF NOT EXISTS idx_gt_role    ON ground_truth(role);
+
+-- ------------------------------------------------- ip intelligence cache
+-- External IP lookups cost money and quota, and the answer for an address is
+-- stable over hours. Every lookup is cached with an explicit TTL and the
+-- provider that produced it, so a stale or downgraded answer is visible in the
+-- evidence trail rather than indistinguishable from a fresh one.
+CREATE TABLE IF NOT EXISTS ip_intelligence_cache (
+    ip_address      TEXT PRIMARY KEY,
+    provider        TEXT    NOT NULL,
+    payload         TEXT    NOT NULL,      -- normalised IpIntel as JSON
+    asn             TEXT,
+    country         TEXT,
+    is_proxy        INTEGER,               -- NULL means "provider could not tell"
+    is_vpn          INTEGER,
+    is_tor          INTEGER,
+    is_datacenter   INTEGER,
+    reputation_score REAL,
+    fetched_at      TEXT    NOT NULL,
+    fetched_epoch   INTEGER NOT NULL,
+    expires_epoch   INTEGER NOT NULL,
+    hit_count       INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ipcache_expires ON ip_intelligence_cache(expires_epoch);
+CREATE INDEX IF NOT EXISTS idx_ipcache_asn     ON ip_intelligence_cache(asn);
 
 -- =====================================================================
 -- Append-only enforcement.

@@ -95,7 +95,16 @@ class FusionEngine:
         rule_hits: list[RuleHit],
         findings: list[Finding],
         ruleset_version: str,
+        ip_risk: dict[str, Any] | None = None,
     ) -> RiskScore:
+        """Combine every available signal source into one priority.
+
+        `ip_risk` is the output of ``fig.ip_intelligence.score_ip_risk``. It
+        enters as one more component rather than as a special case: its named
+        reasons become signals like any other, and its component weight decides
+        what the whole source is worth. Passing None means the source was not
+        evaluated, which is recorded as unavailable rather than as zero.
+        """
         signals: list[Signal] = []
         raw: dict[str, float] = {}
 
@@ -106,6 +115,25 @@ class FusionEngine:
             )
             if not h.suppressed_by:
                 raw[h.component] = raw.get(h.component, 0.0) + h.contribution
+
+        # IP-origin signals arrive already scored and already explained, so they
+        # are carried through with their own text rather than re-derived here.
+        if ip_risk:
+            for sig in ip_risk.get("signals", []):
+                signals.append(
+                    Signal(
+                        source=f"ip:{sig['code']}",
+                        component="ip_origin",
+                        contribution=float(sig["weight"]),
+                        text=sig["text"],
+                        values=sig.get("evidence", {}),
+                    )
+                )
+            if ip_risk.get("risk_score"):
+                # The module has already applied its own diminishing combination,
+                # so the component takes that score rather than summing the parts
+                # a second time.
+                raw["ip_origin"] = float(ip_risk["risk_score"])
 
         for f in findings:
             component = _detector_component(f.detector)

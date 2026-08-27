@@ -56,6 +56,11 @@ class FusionConfig:
             "digital_infra": 0.70,
             "entity_linkage": 0.65,
             "model_score": 0.80,
+            # IP-origin signal. Weighted below financial behaviour and graph
+            # structure on purpose: an address tells you where a session came
+            # from, not who authorised it, and VPN, datacenter and foreign
+            # addresses all have ordinary legitimate explanations.
+            "ip_origin": 0.60,
             "external_intel": 0.40,
         }
     )
