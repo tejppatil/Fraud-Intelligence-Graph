@@ -8,6 +8,9 @@ Investigation Priority Score** for human analysts.
 > Do not investigate a transaction in isolation. Investigate the network behind the
 > transaction, and preserve the evidence supporting every inference.
 
+**Tejas Prakash Patil** · <tppatil397@gmail.com>
+Minor project, Department of Computer Engineering.
+
 ---
 
 ## What works today

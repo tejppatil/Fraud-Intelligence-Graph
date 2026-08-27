@@ -1,7 +1,9 @@
 {
-  "name": "web",
+  "name": "fig-workbench",
   "version": "0.1.0",
   "private": true,
+  "description": "Investigator workbench for the Fraud Intelligence Graph",
+  "author": "Tejas Prakash Patil <tppatil397@gmail.com>",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
