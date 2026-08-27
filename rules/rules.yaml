@@ -1,0 +1,303 @@
+# =====================================================================
+# Declarative rule set. Rules are data, not code: they can be changed,
+# versioned, back-tested and audited without redeploying the platform.
+#
+# Every rule carries three things that are load-bearing:
+#   suppressions  - the legitimate populations it must NOT fire on. These are
+#                   part of the rule, not post-processing, and are the primary
+#                   false-positive control.
+#   explanation   - a template rendered with real values, so an analyst never
+#                   sees "RULE-014 fired" but a sentence they can act on.
+#   contribution  - points contributed to the fusion layer before weighting.
+#
+# CALIBRATION NOTE
+# Thresholds below were tuned against a labelled development dataset and are
+# reported on a separate held-out seed. Two lessons from that calibration are
+# encoded here and are worth stating explicitly:
+#
+#   1. Absolute infrastructure thresholds do not transfer between populations.
+#      A rule keyed to "10 or more addresses" is meaningful for a corporate
+#      banking user and meaningless for a retail population behind carrier-grade
+#      NAT, where it fired on 3937 accounts at a precision of 0.002. Such rules
+#      are expressed peer-relatively (z-scores) instead.
+#   2. External-intelligence rules must require the intelligence to exist.
+#      Otherwise they fire on populations for which no enrichment is available
+#      and contribute pure noise.
+# =====================================================================
+ruleset_version: "2026.08.2"
+
+rules:
+  # ------------------------------------------------ thin-history signatures
+  # An account opened weeks ago, moving material value, with no prior
+  # counterparty relationships, is the documented procurement signature of a
+  # mule account: the account is genuine, the history is not.
+  - rule_id: RULE-005
+    version: 2
+    name: Thin-history account moving material value
+    component: financial_behaviour
+    severity: HIGH
+    contribution: 20
+    conditions:
+      all:
+        - {feature: account_age_days, op: "<", value: 60}
+        - {feature: in_value_paise, op: ">=", value: 5000000}
+        - {feature: new_counterparty_ratio, op: ">=", value: 0.9}
+    suppressions:
+      any:
+        - {feature: account_type, op: in, value: [ESCROW, MERCHANT]}
+        - {feature: merchant_registered, op: "==", value: 1}
+    explanation: >
+      An account only {account_age_days:.0f} days old received
+      Rs. {in_value_rupees:,.0f} from counterparties of which
+      {new_counterparty_ratio:.0%} had no prior relationship with it.
+
+  - rule_id: RULE-014
+    version: 1
+    name: Thin-history pass-through
+    component: financial_behaviour
+    severity: HIGH
+    contribution: 18
+    conditions:
+      all:
+        - {feature: account_age_days, op: "<", value: 75}
+        - {feature: new_counterparty_ratio, op: ">=", value: 0.9}
+        - {feature: forward_ratio, op: ">=", value: 0.6}
+        - {feature: in_count, op: ">=", value: 2}
+    suppressions:
+      any:
+        - {feature: merchant_registered, op: "==", value: 1}
+    explanation: >
+      An account {account_age_days:.0f} days old forwarded
+      {forward_ratio:.0%} of received value onward, with every counterparty
+      previously unseen.
+
+  - rule_id: RULE-001
+    version: 2
+    name: New account with high fan-in and rapid forwarding
+    component: financial_behaviour
+    severity: HIGH
+    contribution: 22
+    conditions:
+      all:
+        - {feature: account_age_days, op: "<", value: 60}
+        - {feature: unique_senders, op: ">=", value: 8}
+        - {feature: median_retention_s, op: "<", value: 21600}
+        - {feature: forward_ratio, op: ">=", value: 0.80}
+    suppressions:
+      any:
+        - {feature: merchant_registered, op: "==", value: 1}
+        - {feature: account_type, op: in, value: [ESCROW, MERCHANT]}
+    explanation: >
+      Account opened {account_age_days:.0f} days ago received funds from
+      {unique_senders} distinct counterparties, retained them for a median of
+      {median_retention_s:.0f} seconds, and forwarded {forward_ratio:.0%} of
+      received value.
+
+  - rule_id: RULE-002
+    version: 2
+    name: Near-total forwarding with very short retention
+    component: financial_behaviour
+    severity: MEDIUM
+    contribution: 12
+    conditions:
+      all:
+        - {feature: forward_ratio, op: ">=", value: 0.85}
+        - {feature: p10_retention_s, op: "<", value: 7200}
+        - {feature: retention_samples, op: ">=", value: 3}
+        # without an age or novelty qualifier this fired on 1332 accounts at a
+        # precision of 0.014: ordinary people also spend what they receive
+        - {feature: new_counterparty_ratio, op: ">=", value: 0.85}
+    suppressions:
+      any:
+        - {feature: merchant_registered, op: "==", value: 1}
+        - {feature: unique_receivers, op: "<=", value: 2}
+    explanation: >
+      {forward_ratio:.0%} of received value was forwarded onward, with the
+      fastest tenth of funds held for under {p10_retention_s:.0f} seconds
+      across {unique_receivers} recipients, all previously unseen.
+
+  # -------------------------------------------------- digital infrastructure
+  - rule_id: RULE-003
+    version: 2
+    name: Accounts sharing a rare device fingerprint
+    component: digital_infra
+    severity: HIGH
+    contribution: 20
+    conditions:
+      all:
+        - {feature: shared_device_peers, op: ">=", value: 2}
+        - {feature: has_telemetry, op: "==", value: 1}
+    explanation: >
+      {shared_device_peers} other accounts operate from the same device
+      fingerprint, which is rare in the population.
+
+  # Cross-modal corroboration in a single rule: infrastructure sharing is weak
+  # evidence alone and a young account is weak evidence alone, but an account
+  # that is both is a materially stronger lead than either.
+  - rule_id: RULE-015
+    version: 1
+    name: Young account sharing operating infrastructure
+    component: digital_infra
+    severity: HIGH
+    contribution: 16
+    conditions:
+      all:
+        - {feature: shared_device_peers, op: ">=", value: 1}
+        - {feature: account_age_days, op: "<", value: 90}
+        - {feature: has_telemetry, op: "==", value: 1}
+    explanation: >
+      An account {account_age_days:.0f} days old shares a device with
+      {shared_device_peers} other account(s).
+
+  - rule_id: RULE-008
+    version: 2
+    name: Address rotation far above the peer cohort
+    component: digital_infra
+    severity: LOW
+    contribution: 7
+    conditions:
+      all:
+        - {feature: ip_count_z, op: ">", value: 4.0}
+        - {feature: has_telemetry, op: "==", value: 1}
+    explanation: >
+      The account was operated from {ip_count} distinct network addresses,
+      far above its peer cohort (z = {ip_count_z:.1f}).
+
+  # ------------------------------------------------------ external intelligence
+  # These require the intelligence to actually exist for the subject. Without
+  # that guard they fire on populations that have no enrichment at all.
+  - rule_id: RULE-011
+    version: 2
+    name: Operated from addresses on an external intelligence list
+    component: external_intel
+    severity: MEDIUM
+    contribution: 12
+    conditions:
+      all:
+        - {feature: intel_listed_ips, op: ">=", value: 3}
+        - {feature: has_telemetry, op: "==", value: 1}
+    explanation: >
+      The account was operated from {intel_listed_ips} addresses carried on an
+      external intelligence list (Tier 2 source; a signal requiring
+      corroboration, not a finding).
+
+  - rule_id: RULE-012
+    version: 2
+    name: Sessions from hosting or residential-proxy infrastructure
+    component: digital_infra
+    severity: MEDIUM
+    contribution: 13
+    conditions:
+      all:
+        - {feature: intel_listed_ips, op: ">=", value: 1}
+        - any:
+          - {feature: intel_hosting_ips, op: ">=", value: 3}
+          - {feature: intel_residential_proxy_ips, op: ">=", value: 3}
+    explanation: >
+      Sessions originate from {intel_hosting_ips} hosting addresses and
+      {intel_residential_proxy_ips} residential-proxy addresses, which is
+      atypical for a retail banking session.
+
+  - rule_id: RULE-013
+    version: 2
+    name: Address rotation across many autonomous systems
+    component: digital_infra
+    severity: MEDIUM
+    contribution: 11
+    conditions:
+      all:
+        - {feature: intel_listed_ips, op: ">=", value: 1}
+        - {feature: distinct_asns, op: ">=", value: 4}
+        - {feature: ip_count_z, op: ">", value: 3.0}
+    explanation: >
+      Sessions originate from {ip_count} addresses spanning
+      {distinct_asns} autonomous systems, far above the peer cohort
+      (z = {ip_count_z:.1f}).
+
+  # ----------------------------------------------------------- behavioural
+  - rule_id: RULE-009
+    version: 2
+    name: Night-weighted value movement by a young account
+    component: financial_behaviour
+    severity: MEDIUM
+    contribution: 10
+    conditions:
+      all:
+        - {feature: night_value_ratio, op: ">", value: 0.5}
+        - {feature: account_age_days, op: "<", value: 60}
+        - {feature: out_value_paise, op: ">=", value: 5000000}
+    explanation: >
+      {night_value_ratio:.0%} of outgoing value moved between 00:00 and 05:00
+      IST from an account {account_age_days:.0f} days old.
+
+  - rule_id: RULE-004
+    version: 2
+    name: High-novelty dispersion by a young account
+    component: financial_behaviour
+    severity: MEDIUM
+    contribution: 14
+    conditions:
+      all:
+        - {feature: unique_receivers, op: ">=", value: 8}
+        - {feature: new_counterparty_ratio, op: ">", value: 0.9}
+        # an established account dispersing to new counterparties is ordinary
+        # commerce; the age qualifier is what makes this a signal
+        - {feature: account_age_days, op: "<", value: 120}
+    suppressions:
+      any:
+        - {feature: merchant_registered, op: "==", value: 1}
+    explanation: >
+      Value was dispersed to {unique_receivers} recipients of which
+      {new_counterparty_ratio:.0%} had no prior relationship with the account,
+      which is only {account_age_days:.0f} days old.
+
+  # ---------------------------------------------------------- graph structure
+  - rule_id: RULE-006
+    version: 2
+    name: Concentrated inflow with dispersed outflow
+    component: graph_structure
+    severity: MEDIUM
+    contribution: 11
+    conditions:
+      all:
+        - {feature: counterparty_entropy_in, op: "<", value: 0.55}
+        - {feature: unique_senders, op: ">=", value: 5}
+        - {feature: forward_ratio, op: ">=", value: 0.7}
+        - {feature: account_age_days, op: "<", value: 180}
+    suppressions:
+      any:
+        - {feature: merchant_registered, op: "==", value: 1}
+    explanation: >
+      Inflow is concentrated among a few counterparties (entropy
+      {counterparty_entropy_in:.2f}) while {forward_ratio:.0%} of value moves
+      onward.
+
+  - rule_id: RULE-007
+    version: 2
+    name: Bridging position held by a young account
+    component: graph_structure
+    severity: MEDIUM
+    contribution: 12
+    conditions:
+      all:
+        - {feature: betweenness, op: ">", value: 0.001}
+        - {feature: account_age_days, op: "<", value: 90}
+    explanation: >
+      The account occupies a bridging position in the transaction graph
+      (betweenness {betweenness:.4f}) despite being only
+      {account_age_days:.0f} days old.
+
+  - rule_id: RULE-010
+    version: 2
+    name: Young account in a small dense community
+    component: graph_structure
+    severity: MEDIUM
+    contribution: 14
+    conditions:
+      all:
+        - {feature: community_size, op: ">=", value: 3}
+        - {feature: community_size, op: "<=", value: 60}
+        - {feature: account_age_days, op: "<", value: 60}
+    explanation: >
+      The account belongs to a community of only {community_size} accounts
+      while being {account_age_days:.0f} days old.

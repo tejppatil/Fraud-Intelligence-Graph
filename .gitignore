@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# generated datasets and databases
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# node
+node_modules/
+.next/
