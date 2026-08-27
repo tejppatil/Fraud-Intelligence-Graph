@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fraud Intelligence Graph</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <h1>Fraud Intelligence Graph</h1>
+    <span class="sub">investigator workbench</span>
+    <nav>
+      <button data-view="dashboard" class="active">Dashboard</button>
+      <button data-view="queue">Queue</button>
+      <button data-view="case">Case</button>
+      <button data-view="trace">Trace</button>
+      <button data-view="network">Network</button>
+      <button data-view="intel">Intel</button>
+      <button data-view="evaluation">Evaluation</button>
+    </nav>
+    <span class="spacer"></span>
+    <span class="asof" id="asof"></span>
+  </header>
+
+  <main>
+
+    <!-- ------------------------------------------------------ dashboard -->
+    <section class="view active" id="view-dashboard">
+      <div class="grid g4" id="dash-stats"></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card">
+          <h2>Priority bands</h2>
+          <div id="dash-bands"></div>
+          <p class="muted" style="font-size:12px;margin:12px 0 0">
+            Bands rank investigative attention. They are not verdicts, and the
+            system has no field in which to store one.
+          </p>
+        </div>
+        <div class="card">
+          <h2>Rules firing</h2>
+          <div id="dash-rules"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>Top of queue</h2>
+        <div id="dash-top"></div>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- queue -->
+    <section class="view" id="view-queue">
+      <div class="toolbar">
+        <input id="q-search" placeholder="filter by account id" style="width:220px">
+        <select id="q-band">
+          <option value="">all bands</option>
+          <option>CRITICAL</option><option>HIGH</option><option>ELEVATED</option>
+          <option>MODERATE</option><option>LOW</option>
+        </select>
+        <select id="q-limit">
+          <option>50</option><option>100</option><option>250</option>
+        </select>
+        <button class="btn ghost" id="q-refresh">Refresh</button>
+        <span class="muted" id="q-count"></span>
+      </div>
+      <div class="card"><div class="scroll" id="queue-table"></div></div>
+    </section>
+
+    <!-- ----------------------------------------------------------- case -->
+    <section class="view" id="view-case">
+      <div class="toolbar">
+        <input id="case-input" placeholder="account id, e.g. A-004002" style="width:240px">
+        <button class="btn" id="case-go">Open</button>
+      </div>
+      <div id="case-body"><div class="empty">Open an account from the queue.</div></div>
+    </section>
+
+    <!-- ---------------------------------------------------------- trace -->
+    <section class="view" id="view-trace">
+      <div class="toolbar">
+        <input id="tr-seed" placeholder="TX00166753 or A-004001" style="width:220px">
+        <select id="tr-dir"><option value="forward">forward</option>
+          <option value="backward">backward</option></select>
+        <select id="tr-policy" title="fund attribution policy">
+          <option>FIFO</option><option>PRORATA</option><option>MAXIMAL</option>
+        </select>
+        <label class="muted">depth <input id="tr-depth" type="number" value="4"
+          min="1" max="6" style="width:58px"></label>
+        <label class="muted">window h <input id="tr-window" type="number" value="24"
+          min="1" max="720" style="width:66px"></label>
+        <button class="btn" id="tr-go">Trace</button>
+      </div>
+      <div id="trace-body"><div class="empty">Trace a transaction or account.</div></div>
+    </section>
+
+    <!-- -------------------------------------------------------- network -->
+    <section class="view" id="view-network">
+      <div class="toolbar">
+        <input id="net-seed" placeholder="account id" style="width:220px">
+        <label class="muted">money hops <input id="net-hops" type="number" value="1"
+          min="1" max="3" style="width:58px"></label>
+        <button class="btn" id="net-go">Expand</button>
+        <button class="btn ghost" id="net-fit">Fit</button>
+        <span class="muted" id="net-counts"></span>
+      </div>
+      <div class="card">
+        <canvas id="net-canvas"></canvas>
+        <div class="legend">
+          <span><i class="money"></i>money flow</span>
+          <span><i class="device"></i>shared device</span>
+          <span><i class="ipl"></i>shared address</span>
+          <span>&#9679; seed</span>
+          <span>size = priority</span>
+        </div>
+        <div id="net-note"></div>
+      </div>
+      <div id="net-detail"></div>
+    </section>
+
+    <!-- ---------------------------------------------------------- intel -->
+    <section class="view" id="view-intel">
+      <div id="intel-body"><div class="spin">Loading telemetry analysis...</div></div>
+    </section>
+
+    <!-- ----------------------------------------------------- evaluation -->
+    <section class="view" id="view-evaluation">
+      <div id="eval-body"><div class="spin">Loading evaluation...</div></div>
+    </section>
+
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

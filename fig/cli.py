@@ -372,6 +372,26 @@ def cmd_intel(args) -> int:
     return 0
 
 
+def cmd_serve(args) -> int:
+    """Run the investigator workbench."""
+    try:
+        import uvicorn
+    except ImportError:
+        print("uvicorn is required: pip install fastapi uvicorn", file=sys.stderr)
+        return 2
+    from .api import server
+
+    s = _store(args)
+    s.init_schema()
+    server.configure(str(Path(args.db).resolve()))
+    print(f"database : {Path(args.db).resolve()}")
+    print(f"workbench: http://{args.host}:{args.port}")
+    print(json.dumps(s.summary(), indent=2))
+    s.close()
+    uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def cmd_status(args) -> int:
     s = _store(args)
     print(json.dumps(s.summary(), indent=2))
@@ -444,6 +464,11 @@ def build_parser() -> argparse.ArgumentParser:
     q = sub.add_parser("intel", help="digital-origin analysis over session telemetry")
     q.add_argument("--home-country", dest="home_country", default="India")
     q.set_defaults(func=cmd_intel)
+
+    q = sub.add_parser("serve", help="run the investigator workbench")
+    q.add_argument("--host", default="127.0.0.1")
+    q.add_argument("--port", type=int, default=8000)
+    q.set_defaults(func=cmd_serve)
 
     q = sub.add_parser("status", help="row counts")
     q.set_defaults(func=cmd_status)

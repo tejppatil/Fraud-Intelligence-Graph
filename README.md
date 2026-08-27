@@ -27,9 +27,9 @@ Investigation Priority Score** for human analysts.
 | 11 | Cross-modal network expansion (money → infrastructure → money) | done |
 | 12 | Real access-log + IP-intelligence ingestion and analysis | done |
 | 13 | Evaluation harness against ground truth | done |
-| 14 | CLI pipeline, 29 passing tests | done |
-| 15 | ML role classifier + SHAP | not started |
-| 16 | REST API + investigator UI | not started |
+| 14 | CLI pipeline, 40 passing tests | done |
+| 15 | REST API + investigator workbench UI | done |
+| 16 | ML role classifier + SHAP | not started |
 | 17 | AI Investigator (tool-restricted) | not started |
 
 ## Measured results
@@ -116,6 +116,44 @@ python -m fig.cli evaluate                # measure against ground truth
 ```
 
 Runtime on 4,000 accounts / 390k transactions: generate 8s, ingest 17s, analyse 46s.
+
+### Investigator workbench
+
+```bash
+python -m fig.cli serve --port 8642      # then open http://127.0.0.1:8642
+```
+
+Seven views, deep-linkable by URL hash (`#case/A-004002`, `#network/A-004001`,
+`#trace/TX00166753`):
+
+| View | Purpose |
+|---|---|
+| Dashboard | Counts, band distribution, rules firing, top of queue |
+| Queue | Ranked queue, filterable by band and account |
+| Case | Reasons first, then score, components, profile, recent movement |
+| Trace | Money flow with attribution policy and completeness stated |
+| Network | Cross-modal graph: money, shared-device and shared-address edges |
+| Intel | Digital-origin analysis over session telemetry |
+| Evaluation | Ranked-queue quality against ground truth |
+
+FastAPI serves a self-contained single-page app with no external dependencies:
+the force-directed graph renderer is about 60 lines of canvas code, so the whole
+workbench works offline. The reference architecture names Next.js and React here;
+this exposes the same API surface a React client would consume, so replacing the
+client touches only `fig/api/static/`.
+
+Interface commitments carried over from the design and visible in the UI:
+
+- **Answer first.** The case view opens with the ranked reasons, not the score.
+- **Absence is visible.** A component with no data renders as
+  `no data — absence, not zero`, never as 0.
+- **Colour is never the only encoding.** Every band carries a text label and a
+  shape marker, because red/green encoding fails for a significant fraction of
+  users.
+- **Truncation is stated.** Every response carries `as_of` and `completeness`;
+  the graph says how many nodes it is not showing.
+- **Ground truth is an overlay.** Where present it is shown clearly labelled as
+  an evaluation aid, and it reaches no detector, rule or score.
 
 ### Real access-log analysis
 
