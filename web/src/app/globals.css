@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+/* Fraud Intelligence Graph design tokens.
+   Priority bands are never encoded by colour alone: every band renders with a
+   text label and a shape marker, because red/green encoding fails for a
+   significant fraction of users. */
+@theme {
+  --color-bg: #0f1419;
+  --color-panel: #161c24;
+  --color-panel2: #1c242e;
+  --color-line: #2a343f;
+  --color-ink: #e6edf3;
+  --color-muted: #8b98a5;
+  --color-dim: #5c6b7a;
+
+  --color-accent: #4a9eff;
+  --color-money: #4a9eff;
+  --color-device: #ff8c42;
+  --color-addr: #b57edc;
+  --color-ok: #4ade80;
+
+  --color-crit: #ff4d4d;
+  --color-high: #ff8c42;
+  --color-elev: #ffd166;
+  --color-mod: #6ba3d6;
+  --color-low: #5c6b7a;
+
+  --font-mono: "SF Mono", "Cascadia Mono", Consolas, "Roboto Mono", ui-monospace,
+    monospace;
+}
+
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-bg);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border-radius: 5px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-dim);
+}
+
+@keyframes fig-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.fig-pulse {
+  animation: fig-pulse 1.4s ease-in-out infinite;
+}

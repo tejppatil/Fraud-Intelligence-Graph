@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -34,6 +35,22 @@ from ..graph import FraudGraph
 STATIC_DIR = Path(__file__).parent / "static"
 
 app = FastAPI(title="Fraud Intelligence Graph", version="0.1.0")
+
+# The Next.js client runs on its own port in development. Origins are listed
+# explicitly rather than wildcarded: this API serves investigative material
+# about identifiable people and should not be readable from any origin.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
+    ],
+    allow_credentials=True,
+    allow_methods=["GET"],
+    allow_headers=["*"],
+)
 
 # ---------------------------------------------------------------- app state
 _state: dict[str, Any] = {

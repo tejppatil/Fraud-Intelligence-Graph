@@ -120,11 +120,25 @@ Runtime on 4,000 accounts / 390k transactions: generate 8s, ingest 17s, analyse 
 ### Investigator workbench
 
 ```bash
-python -m fig.cli serve --port 8642      # then open http://127.0.0.1:8642
+cd web && npm install          # once
+cd ..
+python dev.py                  # backend + frontend together
 ```
 
-Seven views, deep-linkable by URL hash (`#case/A-004002`, `#network/A-004001`,
-`#trace/TX00166753`):
+Then open <http://127.0.0.1:3000>. `python dev.py --prod` serves the production
+build; `--db` selects the database.
+
+The frontend is **Next.js 16 + React 19 + TypeScript + Tailwind 4**, with
+**Cytoscape** for the network graph, as specified in the system design. It
+proxies `/api` to the FastAPI backend so the browser sees one origin.
+
+A dependency-free fallback client is also served directly by FastAPI at
+`python -m fig.cli serve` → <http://127.0.0.1:8642>. It renders the same seven
+views with no Node toolchain required, which is useful for a machine that has
+Python but not npm.
+
+Seven views, each addressable by URL (`/case/A-004002`, `/network/A-004001`,
+`/trace?seed=TX00166753&policy=FIFO`):
 
 | View | Purpose |
 |---|---|
@@ -136,11 +150,9 @@ Seven views, deep-linkable by URL hash (`#case/A-004002`, `#network/A-004001`,
 | Intel | Digital-origin analysis over session telemetry |
 | Evaluation | Ranked-queue quality against ground truth |
 
-FastAPI serves a self-contained single-page app with no external dependencies:
-the force-directed graph renderer is about 60 lines of canvas code, so the whole
-workbench works offline. The reference architecture names Next.js and React here;
-this exposes the same API surface a React client would consume, so replacing the
-client touches only `fig/api/static/`.
+Trace parameters live in the URL rather than in component state: a trace is only
+meaningful alongside the attribution policy, depth and window that produced it,
+so a link reproduces the result exactly.
 
 Interface commitments carried over from the design and visible in the UI:
 
@@ -201,8 +213,14 @@ fig/
   risk/              rule engine, risk fusion, priority scoring
   evaluate.py        ground-truth evaluation harness
   cli.py             command-line pipeline
+  api/               FastAPI app + dependency-free fallback client
 rules/rules.yaml     declarative rule definitions
-tests/               29 tests
+web/                 Next.js frontend (App Router, TypeScript, Tailwind, Cytoscape)
+  src/app/           routes: dashboard, queue, case, trace, network, intel, evaluation
+  src/components/    Shell, CaseView, NetworkView, NetworkGraph, QueueTable, ui
+  src/lib/           typed API client, response types, formatters
+dev.py               runs backend and frontend together
+tests/               40 tests
 data/                generated datasets and databases (git-ignored)
 ```
 

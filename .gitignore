@@ -15,3 +15,10 @@ data/
 # node
 node_modules/
 .next/
+
+# next.js
+web/.next/
+web/out/
+web/node_modules/
+web/.env*.local
+next-env.d.ts
