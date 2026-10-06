@@ -21,7 +21,38 @@ from typing import Iterable, Iterator
 
 import networkx as nx
 
+from ..config import SETTINGS, ProjectionLimits
 from ..db.store import Store
+
+
+class ProjectionTooLarge(RuntimeError):
+    """The store holds more than one projection is allowed to materialise.
+
+    Raised rather than handled by dropping rows. A projection that quietly
+    fitted itself to the available memory would answer every question with
+    whatever it happened to retain, and a money trail that stops at the edge of
+    a truncated graph still reports itself as complete. The traversal layer
+    already refuses to do that -- every trace states where it stopped and why
+    -- and a projection that silently did it underneath would undo the
+    guarantee.
+
+    The remedy is in the message because it is a real one: the projection takes
+    a time window, so a history too large to hold whole can be held in parts.
+    """
+
+    def __init__(self, what: str, found: int, ceiling: int, remedy: str) -> None:
+        super().__init__(
+            f"{what}: the store holds {found:,} and a projection may hold "
+            f"{ceiling:,}. Nothing was built, because a partial projection "
+            f"would answer as though it were whole. {remedy}"
+        )
+        self.what = what
+        self.found = found
+        self.ceiling = ceiling
+
+
+def _limits(limits: ProjectionLimits | None) -> ProjectionLimits:
+    return (limits or SETTINGS.projection).env_overridden()
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,8 +89,10 @@ class FinancialGraph:
         t0: int | None = None,
         t1: int | None = None,
         statuses: Iterable[str] = ("SUCCESS",),
+        limits: ProjectionLimits | None = None,
     ) -> "FinancialGraph":
         g = cls()
+        bounds = _limits(limits)
         clauses = ["status IN (%s)" % ",".join("?" * len(tuple(statuses)))]
         params: list[object] = list(statuses)
         if t0 is not None:
@@ -72,11 +105,52 @@ class FinancialGraph:
             "SELECT transaction_id, src_account_id, dst_account_id, amount_paise,"
             " ts_epoch, channel, txn_type FROM transactions WHERE "
             + " AND ".join(clauses)
-            + " ORDER BY ts_epoch"
+            # A *total* order, and the second column is not decoration.
+            #
+            # `ORDER BY ts_epoch` alone leaves ties unordered, so the adjacency
+            # lists -- and therefore the node insertion order of the NetworkX
+            # projection -- differed between runs over identical data. Two
+            # algorithms downstream sample from that order: betweenness with
+            # k=32 pivots, and Louvain community detection. Both are passed
+            # seed=42, and a seeded sample over an unordered input is still not
+            # deterministic: the seed fixes *which indices* are drawn, not what
+            # sits at them.
+            #
+            # The effect was not academic. Re-running `analyse` on one unchanged
+            # database moved `betweenness` for 4,124 accounts and
+            # `community_size` for 4,126, shifted seven accounts' priorities by
+            # up to 34 points, and swung precision@25 between 0.680 and 0.760
+            # across runs -- because the accounts that move are near the top of
+            # the ranking, which is where precision@25 is decided. Published
+            # figures taken from one run were the top of a range nobody had
+            # measured.
+            + " ORDER BY ts_epoch, transaction_id"
         )
+        # Counted before it is read. A check applied while loading would
+        # already have allocated most of what it then refuses, which makes it a
+        # report rather than a guard.
+        found = int(store.conn.execute(
+            "SELECT COUNT(*) FROM transactions WHERE " + " AND ".join(clauses),
+            params,
+        ).fetchone()[0] or 0)
+        if found > bounds.max_edges:
+            raise ProjectionTooLarge(
+                "payment edges", found, bounds.max_edges,
+                "Narrow the window with t0/t1, or raise FIG_MAX_GRAPH_EDGES "
+                "if this machine has the memory for it.",
+            )
         for row in store.conn.execute(sql, params):
             e = Edge(row[0], row[1], row[2], int(row[3]), int(row[4]), row[5], row[6])
             g._add(e)
+        if len(g.accounts) > bounds.max_accounts:
+            # Checked after the fact because the account count is a property of
+            # the edges, not something the store can be asked for cheaply
+            # without a DISTINCT over the same rows.
+            raise ProjectionTooLarge(
+                "accounts", len(g.accounts), bounds.max_accounts,
+                "Narrow the window with t0/t1, or raise "
+                "FIG_MAX_GRAPH_ACCOUNTS.",
+            )
         g._finalise()
         return g
 
@@ -163,7 +237,24 @@ class FinancialGraph:
         import math
 
         g = nx.DiGraph()
-        g.add_nodes_from(self.accounts)
+        # Sorted, because `self.accounts` is a set of strings and iterating one
+        # follows Python's per-process hash randomisation. NetworkX preserves
+        # insertion order, so an unsorted `add_nodes_from` handed every
+        # downstream algorithm a different node order in every process.
+        #
+        # Two algorithms read that order and neither survives it. Betweenness
+        # with `k` pivots samples from `list(G.nodes())`, and Louvain iterates
+        # nodes while merging communities. Both are passed `seed=42`, which
+        # fixes which *positions* are drawn and not what sits at them -- so the
+        # seed looked like determinism while providing none.
+        #
+        # Measured, not assumed: running the identical graph under three hash
+        # seeds produced betweenness for A-000001 of 6.25e-05, 3.64e-05 and
+        # 6.23e-05, and 24, 21 and 21 communities. Downstream that moved
+        # `community_size` for all 4,150 accounts, `betweenness` for 4,124, and
+        # swung precision@25 between 0.680 and 0.760 across runs of the same
+        # pipeline on the same data.
+        g.add_nodes_from(sorted(self.accounts))
         agg: dict[tuple[str, str], list[int]] = {}
         for edges in self.out.values():
             for e in edges:
@@ -171,7 +262,9 @@ class FinancialGraph:
                 agg[(e.src, e.dst)][0] += e.amount
                 agg[(e.src, e.dst)][1] += 1
         scale = 100_000.0   # Rs. 1000 in paise
-        for (u, v), (value, count) in agg.items():
+        # Edge insertion is sorted for the same reason: it fixes adjacency
+        # iteration order, which Louvain's neighbour scan depends on.
+        for (u, v), (value, count) in sorted(agg.items()):
             w = 1.0
             if weighted:
                 w = math.log1p(value / scale) * (1.0 + math.log1p(count))
@@ -183,6 +276,23 @@ class FinancialGraph:
 
     def edge_count(self) -> int:
         return len(self.by_txn)
+
+
+def rarity_threshold(n_devices: int, rarity_max: float = 0.001) -> float:
+    """Effective fingerprint-rarity cutoff for a population of `n_devices`.
+
+    A fixed population share breaks on small populations: with 800 devices a
+    perfectly unique fingerprint has share 1/800 = 0.00125 and would fail a
+    0.001 threshold, silently discarding every link. The floor keeps the cutoff
+    meaningful at any scale while still excluding fingerprints held by many
+    devices, which is the collision case the guard exists for.
+
+    Shared with the transaction assessor, which scores payments against a live
+    database that may hold only a few hundred devices -- exactly the regime
+    where a fixed share suppresses every genuine link.
+    """
+    n = max(1, n_devices)
+    return max(rarity_max, 2.5 / n)
 
 
 class DigitalGraph:
@@ -198,10 +308,24 @@ class DigitalGraph:
         self.sessions_by_account: dict[str, int] = {}
 
     @classmethod
-    def from_store(cls, store: Store) -> "DigitalGraph":
+    def from_store(cls, store: Store,
+                   limits: ProjectionLimits | None = None) -> "DigitalGraph":
         d = cls()
+        bounds = _limits(limits)
+        found = int(store.conn.execute(
+            "SELECT COUNT(*) FROM sessions").fetchone()[0] or 0)
+        if found > bounds.max_telemetry_rows:
+            raise ProjectionTooLarge(
+                "session telemetry rows", found, bounds.max_telemetry_rows,
+                "The digital projection has no time window of its own; prune "
+                "the sessions table or raise FIG_MAX_TELEMETRY_ROWS.",
+            )
         for row in store.conn.execute(
-            "SELECT account_id, device_id, ip_id FROM sessions"
+            # Ordered for the same reason: the digital projection's peer sets
+            # feed rarity and shared-infrastructure signals, and an unordered
+            # scan makes them depend on storage layout.
+            "SELECT account_id, device_id, ip_id FROM sessions "
+            "ORDER BY session_id"
         ):
             acct, dev, ip = row
             d.sessions_by_account[acct] = d.sessions_by_account.get(acct, 0) + 1
@@ -212,7 +336,8 @@ class DigitalGraph:
                 d.account_ips.setdefault(acct, set()).add(ip)
                 d.ip_accounts.setdefault(ip, set()).add(acct)
         for row in store.conn.execute(
-            "SELECT device_id, fingerprint_hash, population_share FROM devices"
+            "SELECT device_id, fingerprint_hash, population_share FROM devices "
+            "ORDER BY device_id"
         ):
             d.device_meta[row[0]] = {
                 "fingerprint_hash": row[1],
@@ -221,6 +346,7 @@ class DigitalGraph:
         for row in store.conn.execute(
             "SELECT ip_id, network_type, cgnat_suspected, hosting_p, asn,"
             " fraud_linked, residential_proxy, geo_country FROM ip_addresses"
+            " ORDER BY ip_id"
         ):
             d.ip_meta[row[0]] = {
                 "network_type": row[1],
@@ -266,16 +392,7 @@ class DigitalGraph:
 
     # ------------------------------------------------------------- linkage
     def _rarity_threshold(self, rarity_max: float) -> float:
-        """Effective fingerprint-rarity cutoff.
-
-        A fixed population share breaks on small populations: with 800 devices a
-        perfectly unique fingerprint has share 1/800 = 0.00125 and would fail a
-        0.001 threshold, silently discarding every link. The floor keeps the
-        cutoff meaningful at any scale while still excluding fingerprints held
-        by many devices, which is the collision case the guard exists for.
-        """
-        n = max(1, len(self.device_meta))
-        return max(rarity_max, 2.5 / n)
+        return rarity_threshold(len(self.device_meta), rarity_max)
 
     def device_peers(self, account: str, rarity_max: float = 0.001) -> dict[str, list[str]]:
         """Accounts sharing a device with `account`.
@@ -337,11 +454,38 @@ class FraudGraph:
     digital: DigitalGraph
 
     @classmethod
-    def from_store(cls, store: Store, **kwargs) -> "FraudGraph":
+    def from_store(cls, store: Store, limits: ProjectionLimits | None = None,
+                   **kwargs) -> "FraudGraph":
         return cls(
-            financial=FinancialGraph.from_store(store, **kwargs),
-            digital=DigitalGraph.from_store(store),
+            financial=FinancialGraph.from_store(store, limits=limits, **kwargs),
+            digital=DigitalGraph.from_store(store, limits=limits),
         )
+
+    def size(self, limits: ProjectionLimits | None = None) -> dict[str, object]:
+        """What this projection actually holds, against what it is allowed to.
+
+        Reported rather than merely enforced. A ceiling nobody can see the
+        distance to is one that will be discovered by hitting it, during a
+        demonstration, on the largest database anyone has yet built.
+        """
+        bounds = _limits(limits)
+        edges = self.financial.edge_count()
+        accounts = len(self.financial.accounts)
+        telemetry = sum(self.digital.sessions_by_account.values())
+        return {
+            "edges": edges,
+            "max_edges": bounds.max_edges,
+            "accounts": accounts,
+            "max_accounts": bounds.max_accounts,
+            "telemetry_rows": telemetry,
+            "max_telemetry_rows": bounds.max_telemetry_rows,
+            "headroom": round(
+                1.0 - max(
+                    edges / bounds.max_edges,
+                    accounts / bounds.max_accounts,
+                    telemetry / bounds.max_telemetry_rows,
+                ), 4),
+        }
 
     def cross_modal_neighbourhood(
         self, seed: str, money_hops: int = 2, then_money_hops: int = 1,

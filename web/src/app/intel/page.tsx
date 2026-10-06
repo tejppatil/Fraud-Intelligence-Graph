@@ -51,7 +51,7 @@ export default function IntelPage() {
             <Stat value={compact(a.distinct_asns)} label="networks (ASN)" />
           </div>
 
-          <h3 className="mt-4 mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+          <h3 className="mt-4 mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
             Observations
           </h3>
           <ul className="list-disc space-y-1 pl-5 text-[13px]">
@@ -60,7 +60,7 @@ export default function IntelPage() {
             ))}
           </ul>
 
-          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-[var(--color-dim)]">
+          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-[var(--faint)]">
             <span className="font-mono">
               {a.first_seen} → {a.last_seen}
             </span>
@@ -76,19 +76,19 @@ export default function IntelPage() {
 
       {d.proxy_pools.length > 0 && (
         <Card title="Contiguous address blocks in use">
-          <p className="mb-3 text-xs text-[var(--color-muted)]">
+          <p className="mb-3 text-xs text-[var(--muted)]">
             Sequential addresses inside one prefix indicate pool rotation. A user
             moving between networks does not produce consecutive addresses.
           </p>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-[13px]">
               <thead>
-                <tr className="text-[11px] uppercase tracking-wider text-[var(--color-muted)]">
+                <tr className="text-[11px] uppercase tracking-wider text-[var(--muted)]">
                   {["prefix", "addresses", "range", "density", "operator", "country"].map(
                     (h) => (
                       <th
                         key={h}
-                        className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium"
+                        className="border-b border-[var(--border)] px-2 py-2 text-left font-medium"
                       >
                         {h}
                       </th>
@@ -100,11 +100,11 @@ export default function IntelPage() {
                 {d.proxy_pools.map((p) => (
                   <tr
                     key={p.prefix}
-                    className="border-b border-[var(--color-line)]/40"
+                    className="border-b border-[var(--border)]/40"
                   >
                     <td className="px-2 py-1.5 font-mono">{p.prefix}</td>
                     <td className="px-2 py-1.5 font-mono">{p.addresses_used}</td>
-                    <td className="px-2 py-1.5 font-mono text-[var(--color-dim)]">
+                    <td className="px-2 py-1.5 font-mono text-[var(--faint)]">
                       .{p.octet_range}
                     </td>
                     <td className="px-2 py-1.5 font-mono">{p.density}</td>

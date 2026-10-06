@@ -15,6 +15,7 @@ from fig.graph import FraudGraph  # noqa: E402
 from fig.ingest import Ingestor  # noqa: E402
 from fig.risk.fusion import FusionEngine  # noqa: E402
 from fig.risk.rules import RuleEngine  # noqa: E402
+from helpers import sign_in_investigator  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -51,7 +52,12 @@ def client(tmp_path_factory):
     store.close()
 
     server.configure(str(db))
-    return TestClient(server.app)
+    c = TestClient(server.app)
+    # The workbench answers questions about identifiable people, so every
+    # analytical endpoint requires a signed-in investigator. Attached as a
+    # default header here so the tests below stay about the answers.
+    sign_in_investigator(c, str(db))
+    return c
 
 
 def test_health(client):

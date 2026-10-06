@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -390,6 +391,176 @@ class Ingestor:
         self._close_batch(res)
         return res
 
+    def ingest_ground_truth_transactions(self, path: Path) -> BatchResult:
+        """Per-payment evaluation labels, for scoring the authorisation layer.
+
+        Separate from `ingest_ground_truth` because it answers a different
+        question -- which payments were fraud, rather than which accounts were
+        members -- and because the platform's decision layer had no ground
+        truth of its own until this existed.
+        """
+        batch = self._open_batch(str(path), file_checksum(path))
+        res = BatchResult(batch, str(path))
+        self._load(
+            path,
+            """INSERT OR IGNORE INTO ground_truth_transactions
+               (transaction_id, leg, network_id, template, sophistication)
+               VALUES (?,?,?,?,?)""",
+            lambda r: (
+                _req(r, "transaction_id"),
+                _req(r, "leg"),
+                (r.get("network_id") or "").strip() or None,
+                (r.get("template") or "").strip() or None,
+                (r.get("sophistication") or "").strip() or None,
+            ),
+            res,
+        )
+        self._close_batch(res)
+        return res
+
+    # ----------------------------------------------------------------- live
+    # The companion payment application submits events one at a time rather
+    # than as a file. Lineage still applies: every live row belongs to a batch,
+    # so a transaction observed through the app is traceable to its origin in
+    # exactly the way a transaction loaded from a file is. The difference is
+    # that the live batch stays open for the lifetime of the deployment instead
+    # of closing when a file ends.
+    LIVE_SOURCE = "live://payapp"
+
+    def live_batch(self) -> str:
+        """The open live batch, opened on first use.
+
+        One batch per database rather than one per event: a batch per payment
+        would make `ingest_batches` a second, worse copy of the transaction
+        table and would say nothing useful about provenance.
+        """
+        row = self.store.one(
+            "SELECT batch_id FROM ingest_batches WHERE source=? AND status='RUNNING'"
+            " ORDER BY started_at DESC LIMIT 1",
+            (self.LIVE_SOURCE,),
+        )
+        if row is not None:
+            return row["batch_id"]
+        return self._open_batch(self.LIVE_SOURCE, None)
+
+    def _bump_live_batch(self, loaded: int = 1, rejected: int = 0) -> None:
+        self.store.execute(
+            """UPDATE ingest_batches
+               SET rows_seen = rows_seen + ?, rows_loaded = rows_loaded + ?,
+                   rows_rejected = rows_rejected + ?
+               WHERE batch_id = ?""",
+            (loaded + rejected, loaded, rejected, self.live_batch()),
+        )
+
+    def ingest_live_device(self, row: dict) -> str:
+        """Upsert a device seen by the app. Returns the device_id.
+
+        `first_seen` is set once and `last_seen` moves, because "this device
+        appeared for the first time four minutes ago" is a signal the
+        assessment layer reads directly, and it is destroyed by overwriting.
+        """
+        rec = validate_device(row)
+        now = utc_now()
+        self.store.execute(
+            """INSERT INTO devices
+               (device_id, fingerprint_hash, os, model_class, app_version,
+                population_share, first_seen, last_seen)
+               VALUES (?,?,?,?,?,?,?,?)
+               ON CONFLICT(device_id) DO UPDATE SET
+                 app_version = excluded.app_version,
+                 last_seen   = excluded.last_seen""",
+            rec[:6] + (now, now),
+        )
+        return rec[0]
+
+    def ingest_live_ip(self, row: dict) -> str:
+        """Upsert an address observed by the app. Returns the ip_id.
+
+        Enrichment fields are only overwritten when the incoming row actually
+        carries them: a later observation from a provider that could not answer
+        must not erase what an earlier one established.
+        """
+        rec = validate_ip(row)
+        now = utc_now()
+        self.store.execute(
+            """INSERT INTO ip_addresses
+               (ip_id, ip_address, asn, isp, network_type, proxy_p, vpn_p,
+                hosting_p, cgnat_suspected, geo_region, account_count,
+                first_seen, last_seen)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(ip_id) DO UPDATE SET
+                 asn          = COALESCE(excluded.asn, ip_addresses.asn),
+                 isp          = COALESCE(excluded.isp, ip_addresses.isp),
+                 network_type = CASE WHEN excluded.network_type = 'unknown'
+                                     THEN ip_addresses.network_type
+                                     ELSE excluded.network_type END,
+                 proxy_p      = MAX(excluded.proxy_p,   ip_addresses.proxy_p),
+                 vpn_p        = MAX(excluded.vpn_p,     ip_addresses.vpn_p),
+                 hosting_p    = MAX(excluded.hosting_p, ip_addresses.hosting_p),
+                 cgnat_suspected = MAX(excluded.cgnat_suspected,
+                                       ip_addresses.cgnat_suspected),
+                 geo_region   = COALESCE(excluded.geo_region, ip_addresses.geo_region),
+                 last_seen    = excluded.last_seen""",
+            rec[:11] + (now, now),
+        )
+        return rec[0]
+
+    def ingest_live_session(self, row: dict) -> str:
+        """Record an authenticated session. Returns the session_id."""
+        rec = validate_session(row, self.live_batch())
+        if self.store.one("SELECT 1 FROM accounts WHERE account_id=?", (rec[1],)) is None:
+            raise RowError("session references an unknown account")
+        self.store.execute(
+            """INSERT OR IGNORE INTO sessions
+               (session_id, account_id, device_id, ip_id, started_at,
+                started_epoch, ended_epoch, auth_method, auth_result,
+                txn_count, batch_id)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            rec,
+        )
+        return rec[0]
+
+    def ingest_live_transaction(self, row: dict) -> tuple:
+        """Validate and persist one live payment. Returns the stored tuple.
+
+        Raises :class:`RowError` on anything the batch path would have
+        quarantined. A live caller gets the rejection as an error rather than a
+        quarantine row, because unlike a file there is someone waiting on the
+        answer -- but the reject is still recorded, so the quarantine rate of
+        the live channel remains measurable alongside the file channels.
+        """
+        try:
+            rec = validate_transaction(row, self.live_batch())
+            known = self.store.query(
+                "SELECT account_id FROM accounts WHERE account_id IN (?,?)",
+                (rec[4], rec[5]),
+            )
+            if len(known) < 2:
+                raise RowError("references an unknown account")
+        except RowError as exc:
+            self.store.execute(
+                "INSERT INTO ingest_rejects (batch_id, row_number, reason, raw)"
+                " VALUES (?,?,?,?)",
+                (self.live_batch(), None, str(exc),
+                 json.dumps(row, default=str)[:4000]),
+            )
+            self._bump_live_batch(loaded=0, rejected=1)
+            self.store.conn.commit()
+            raise
+
+        cur = self.store.execute(
+            """INSERT OR IGNORE INTO transactions
+               (transaction_id, external_ref, ts_utc, ts_epoch, src_account_id,
+                dst_account_id, amount_paise, currency, channel, txn_type,
+                status, narration, batch_id, evidence_id)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            rec,
+        )
+        if cur.rowcount == 0:
+            raise RowError(f"duplicate transaction_id {rec[0]!r}")
+        self._bump_live_batch(loaded=1)
+        return rec
+
     # ------------------------------------------------------------------ all
     def ingest_dataset(self, directory: Path) -> list[BatchResult]:
         """Load a generated dataset in dependency order."""
@@ -400,6 +571,8 @@ class Ingestor:
             ("transactions.csv", self.ingest_transactions),
             ("sessions.csv", self.ingest_sessions),
             ("ground_truth.csv", self.ingest_ground_truth),
+            ("ground_truth_transactions.csv",
+             self.ingest_ground_truth_transactions),
         ]
         results: list[BatchResult] = []
         for name, fn in order:

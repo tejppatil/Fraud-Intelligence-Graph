@@ -18,6 +18,7 @@ from .cache import IpIntelligenceCache
 from .features import IpFeatures, compute_ip_features, haversine_km
 from .providers import (
     IPQualityScoreProvider,
+    asn_is_cgnat,
     MaxMindProvider,
     StaticAsnProvider,
     build_provider,
@@ -33,6 +34,7 @@ __all__ = [
     "compute_ip_features",
     "haversine_km",
     "IPQualityScoreProvider",
+    "asn_is_cgnat",
     "MaxMindProvider",
     "StaticAsnProvider",
     "build_provider",

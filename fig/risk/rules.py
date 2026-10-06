@@ -132,6 +132,19 @@ class Rule:
             suppressed_by=suppressed_by,
         )
 
+    def describe(self, group: dict | None = None) -> list[str]:
+        """The rule's conditions as lines a person can read.
+
+        `account_age_days < 60` rather than a nested mapping. A top-level
+        `all` becomes one line per clause (every line must hold); a nested
+        group is written inline as "any of: ..." or "all of: ...".
+        """
+        group = self.conditions if group is None else group
+        if not group:
+            return []
+        key = "all" if "all" in group else "any"
+        return [_clause_text(c) for c in group.get(key, [])]
+
     def _render(self, feats: dict) -> str:
         """Render the explanation template with real values."""
         ctx = dict(feats)
@@ -143,6 +156,17 @@ class Rule:
             return " ".join(self.explanation.format(**_SafeDict(ctx)).split())
         except Exception:
             return " ".join(self.explanation.split())
+
+
+def _clause_text(clause: dict) -> str:
+    if "all" in clause or "any" in clause:
+        key = "all" if "all" in clause else "any"
+        inner = "; ".join(_clause_text(c) for c in clause[key])
+        return f"{key} of: {inner}"
+    value = clause.get("value")
+    if isinstance(value, (list, tuple)):
+        value = ", ".join(str(v) for v in value)
+    return f"{clause.get('feature')} {clause.get('op')} {value}"
 
 
 class _SafeDict(dict):

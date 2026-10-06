@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6f9">
+<title>FigPay</title>
+<link rel="manifest" href="/payapp/manifest.webmanifest">
+<link rel="stylesheet" href="/payapp/styles.css">
+</head>
+<body>
+
+<!--
+  FigPay: the companion payment application.
+
+  This is a demonstration wallet, and it is the acquisition client for the
+  platform. It is served by the same FastAPI process that serves the API, on
+  the same origin, deliberately: a phone on the local network then needs no
+  CORS exception, no second port and no separate toolchain, and the address the
+  server observes on the socket is the address the payment was really made from.
+
+  It is written without a framework for the same reason the fallback workbench
+  client is: it has to run on whatever handset is in the room.
+-->
+
+<div id="app">
+
+  <!-- ------------------------------------------------------------ splash -->
+  <section class="screen active" id="s-splash">
+    <div class="splash">
+      <div class="brand">
+        <span class="mark">₹</span>
+        <h1>FigPay</h1>
+      </div>
+      <p class="tag">A demonstration payment app</p>
+      <div class="splash-actions">
+        <button class="btn primary" data-go="login">Sign in</button>
+        <button class="btn" data-go="register">Create an account</button>
+      </div>
+      <p class="fineprint">
+        No real money moves here. Every payment and every sign-in is recorded
+        as evidence for the Fraud Intelligence Graph.
+      </p>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------- login -->
+  <section class="screen" id="s-login">
+    <header class="bar">
+      <button class="back" data-go="splash" aria-label="Back">‹</button>
+      <h2>Sign in</h2>
+    </header>
+    <form class="form" id="form-login">
+      <label>Mobile number
+        <input name="phone" inputmode="numeric" autocomplete="username"
+               placeholder="9820011111" required>
+      </label>
+      <label>PIN
+        <input name="pin" type="password" inputmode="numeric"
+               autocomplete="current-password" placeholder="••••" required>
+      </label>
+      <fieldset class="auth-method">
+        <legend>Authenticate with</legend>
+        <label class="radio"><input type="radio" name="auth_method" value="BIOMETRIC" checked> Fingerprint</label>
+        <label class="radio"><input type="radio" name="auth_method" value="PIN"> PIN</label>
+        <label class="radio"><input type="radio" name="auth_method" value="OTP"> One-time code</label>
+      </fieldset>
+      <p class="err" id="login-err" hidden></p>
+      <!-- Demonstration only; hidden unless the server reports demo mode.
+           A real app decides the factor itself from what the handset supports.
+           Exposing it here is what lets the account-takeover sequence be
+           performed by hand: fail biometric, fail the PIN, then fall back to
+           the one-time code. -->
+      <label class="dev-only" id="login-method-wrap" hidden>Authenticate with
+        <select name="auth_method" id="login-method">
+          <option value="PIN">PIN</option>
+          <option value="BIOMETRIC">Biometric</option>
+          <option value="OTP">One-time code</option>
+        </select>
+      </label>
+      <button class="btn primary wide" type="submit">Sign in</button>
+      <button class="btn link" type="button" data-go="register">
+        I don't have an account
+      </button>
+      <button class="btn link" type="button" data-go="link">
+        Add an existing account to this phone
+      </button>
+    </form>
+  </section>
+
+  <!-- ---------------------------------------------------------- register -->
+  <section class="screen" id="s-register">
+    <header class="bar">
+      <button class="back" data-go="splash" aria-label="Back">‹</button>
+      <h2>Create an account</h2>
+    </header>
+    <form class="form" id="form-register">
+      <label>Your name
+        <input name="display_name" autocomplete="name" placeholder="Asha Rane" required>
+      </label>
+      <label>Mobile number
+        <input name="phone" inputmode="numeric" autocomplete="username"
+               placeholder="9820011111" required>
+      </label>
+      <label>Choose a PIN
+        <input name="pin" type="password" inputmode="numeric"
+               autocomplete="new-password" placeholder="4 to 6 digits" required>
+      </label>
+      <label>Opening balance
+        <div class="amount-input">
+          <span>&#8377;</span>
+          <input name="opening" inputmode="decimal" value="25000" required>
+        </div>
+      </label>
+      <div class="chips" id="opening-chips">
+        <button type="button" data-amt="5000">&#8377;5,000</button>
+        <button type="button" data-amt="25000">&#8377;25,000</button>
+        <button type="button" data-amt="100000">&#8377;1,00,000</button>
+        <button type="button" data-amt="500000">&#8377;5,00,000</button>
+      </div>
+      <p class="err" id="register-err" hidden></p>
+      <button class="btn primary wide" type="submit">Open account</button>
+      <p class="fineprint">
+        Opens a savings account with whatever balance you choose. You can add
+        more at any time. The account exists only on this device until you add
+        it to another one.
+      </p>
+    </form>
+  </section>
+
+  <!-- ------------------------------------------------- link an account -->
+  <section class="screen" id="s-link">
+    <header class="bar">
+      <button class="back" data-go="login" aria-label="Back">‹</button>
+      <h2>Add an account</h2>
+    </header>
+    <form class="form" id="form-link">
+      <label>Mobile number on the account
+        <input name="phone" inputmode="numeric" placeholder="9820011111" required>
+      </label>
+      <label>One-time code sent to that number
+        <input name="otp" inputmode="numeric" placeholder="6 digits" required>
+      </label>
+      <p class="err" id="link-err" hidden></p>
+      <button class="btn primary wide" type="submit">Add to this phone</button>
+      <p class="fineprint warn">
+        The code is not checked. That is deliberate: possession of a one-time
+        code is a weak claim to an identity, and the platform is built to notice
+        when a payment rests on one.
+      </p>
+    </form>
+  </section>
+
+  <!-- -------------------------------------------------------------- home -->
+  <section class="screen" id="s-home">
+    <header class="bar home-bar">
+      <div>
+        <span class="hello" id="home-name">—</span>
+        <span class="vpa" id="home-vpa"></span>
+      </div>
+      <button class="icon" id="btn-menu" aria-label="Account settings">⋯</button>
+    </header>
+
+    <div class="balance-card">
+      <span class="label">Available balance</span>
+      <span class="amount" id="home-balance">—</span>
+      <span class="acct" id="home-account"></span>
+    </div>
+
+    <div class="quick">
+      <button class="btn primary wide" data-go="pay">Pay someone</button>
+      <button class="btn wide" data-go="topup">Add money</button>
+    </div>
+
+    <section class="list-block">
+      <h3>Recent activity</h3>
+      <ul class="txns" id="home-txns"></ul>
+    </section>
+  </section>
+
+  <!-- --------------------------------------------------------------- pay -->
+  <section class="screen" id="s-pay">
+    <header class="bar">
+      <button class="back" data-go="home" aria-label="Back">‹</button>
+      <h2>Pay someone</h2>
+    </header>
+    <form class="form" id="form-pay">
+      <label>Pay to
+        <input name="payee" id="pay-payee" placeholder="UPI id or account"
+               autocomplete="off" required>
+      </label>
+      <div class="payee-picks" id="payee-picks"></div>
+      <label>Amount
+        <div class="amount-input">
+          <span>₹</span>
+          <input name="amount" id="pay-amount" inputmode="decimal"
+                 placeholder="0" required>
+        </div>
+      </label>
+      <label>Send using
+        <select name="channel" id="pay-channel"></select>
+      </label>
+      <p class="rail-note" id="rail-note"></p>
+
+      <!-- Shown only for the bank rails, which address a payee by account
+           number and IFSC rather than by UPI id. -->
+      <div id="bank-fields" hidden>
+        <label>Payee account number
+          <input name="beneficiary_account" inputmode="numeric"
+                 placeholder="9 to 18 digits" autocomplete="off">
+        </label>
+        <label>IFSC
+          <input name="ifsc" placeholder="HDFC0001234" autocomplete="off"
+                 style="text-transform:uppercase">
+        </label>
+      </div>
+      <label>Note (optional)
+        <input name="note" maxlength="60" placeholder="what is this for?">
+      </label>
+      <p class="err" id="pay-err" hidden></p>
+      <button class="btn primary wide" type="submit">Continue</button>
+    </form>
+  </section>
+
+  <!-- ------------------------------------------------------------- topup -->
+  <section class="screen" id="s-topup">
+    <header class="bar">
+      <button class="back" data-go="home" aria-label="Back">&#8249;</button>
+      <h2>Add money</h2>
+    </header>
+    <form class="form" id="form-topup">
+      <label>Amount
+        <div class="amount-input">
+          <span>&#8377;</span>
+          <input name="amount" id="topup-amount" inputmode="decimal"
+                 placeholder="0" required>
+        </div>
+      </label>
+      <div class="chips" id="topup-chips">
+        <button type="button" data-amt="500">+&#8377;500</button>
+        <button type="button" data-amt="2000">+&#8377;2,000</button>
+        <button type="button" data-amt="10000">+&#8377;10,000</button>
+        <button type="button" data-amt="50000">+&#8377;50,000</button>
+      </div>
+      <label>From
+        <select name="source">
+          <option value="BANK">Bank account</option>
+          <option value="CARD">Debit card</option>
+          <option value="UPI">Another UPI app</option>
+        </select>
+      </label>
+      <p class="err" id="topup-err" hidden></p>
+      <button class="btn primary wide" type="submit">Add to wallet</button>
+      <p class="fineprint">
+        Money added from outside is credited to your balance and shown in your
+        activity. It is not a payment to anyone, so the platform does not
+        assess it &mdash; there is no counterparty to assess.
+      </p>
+    </form>
+  </section>
+
+  <!-- ------------------------------------------------------------ verify -->
+  <section class="screen" id="s-verify">
+    <header class="bar">
+      <button class="back" data-go="pay" aria-label="Back">‹</button>
+      <h2>Confirm payment</h2>
+    </header>
+    <div class="confirm">
+      <span class="confirm-amount" id="verify-amount">—</span>
+      <span class="confirm-to">to <b id="verify-payee">—</b></span>
+    </div>
+    <form class="form" id="form-verify">
+      <label>Enter your PIN to authorise
+        <input name="pin" type="password" inputmode="numeric"
+               placeholder="••••" required>
+      </label>
+      <p class="err" id="verify-err" hidden></p>
+      <button class="btn primary wide" type="submit">Pay now</button>
+    </form>
+  </section>
+
+  <!-- ----------------------------------------------------------- receipt -->
+  <section class="screen" id="s-receipt">
+    <div class="receipt" id="receipt-body"></div>
+    <div class="form">
+      <button class="btn primary wide" data-go="home">Done</button>
+    </div>
+  </section>
+
+  <!-- ---------------------------------------------------------- settings -->
+  <section class="screen" id="s-settings">
+    <header class="bar">
+      <button class="back" data-go="home" aria-label="Back">‹</button>
+      <h2>This device</h2>
+    </header>
+    <div class="form">
+      <div class="kv">
+        <span>Device id</span><b id="set-device">—</b>
+        <span>Fingerprint</span><b id="set-fp">—</b>
+        <span>Signed in as</span><b id="set-account">—</b>
+      </div>
+
+      <h3 class="sub-h">Accounts on this phone</h3>
+      <ul class="accounts" id="set-accounts"></ul>
+      <p class="fineprint">
+        An account appears here only if it was opened on this phone or
+        explicitly added to it. The platform records which of the two it was.
+      </p>
+
+      <button class="btn wide" data-go="link">Add another account</button>
+      <button class="btn wide danger" id="btn-signout">Sign out</button>
+
+      <details class="dev">
+        <summary>Network simulation</summary>
+        <p class="fineprint">
+          Every phone on this Wi-Fi presents the same address to the server, so
+          the origin signals would look identical for all of them. Choosing an
+          address here sends it as a demonstration header instead. The server
+          honours it only when it was started with FIG_DEMO_MODE=1, and every
+          assessment built from one is stamped <b>SIMULATED</b> so it can never
+          be mistaken for something that was observed.
+        </p>
+        <select id="dev-origin">
+          <option value="">Use the real connection</option>
+          <option value="183.82.14.77">Home broadband (ACT Fibernet)</option>
+          <option value="49.36.180.22">Mobile data (Jio, CGNAT)</option>
+          <option value="165.227.88.14">Datacenter (DigitalOcean)</option>
+          <option value="209.209.87.42">Rotating proxy pool</option>
+        </select>
+      </details>
+
+      <details class="dev" id="dev-handset-block">
+        <summary>Handset simulation</summary>
+        <p class="fineprint">
+          One browser is one handset, so a demonstration cannot show a second
+          device, or several accounts sharing one, without this. Choosing a
+          handset here changes the fingerprint and the attributes this app
+          reports about itself &mdash; which is what a client controls anyway,
+          and why the platform computes a fingerprint's <i>rarity</i> on the
+          server rather than trusting the client's word. The handsets below are
+          the same ones <span class="mono">scripts/demo_scenarios.py</span>
+          uses, so a scenario performed here and one run from the terminal
+          produce the same device id.
+        </p>
+        <select id="dev-handset">
+          <option value="">This browser (real fingerprint)</option>
+          <option value="asha_phone">Asha's Pixel 7a &mdash; ordinary handset</option>
+          <option value="vikram_phone">Vikram's OnePlus 11 &mdash; ordinary handset</option>
+          <option value="attacker_rig">Attacker's rig &mdash; x86, 2 cores, no touch</option>
+          <option value="second_handset">Second handset &mdash; weak tells only</option>
+          <option value="ring_a">Shared handset A</option>
+          <option value="ring_b">Shared handset B</option>
+          <option value="ring_c">Shared handset C</option>
+        </select>
+        <p class="fineprint" id="dev-handset-now"></p>
+      </details>
+    </div>
+  </section>
+
+  <p class="toast" id="toast" hidden></p>
+</div>
+
+<script src="/payapp/app.js"></script>
+</body>
+</html>

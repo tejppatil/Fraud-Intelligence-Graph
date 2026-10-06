@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { BAND_META } from "@/lib/format";
-import type { Band, Completeness, Truth } from "@/lib/types";
+import { ACTION_META, BAND_META } from "@/lib/format";
+import type { Action, Band, Completeness, Truth } from "@/lib/types";
 
 /* ------------------------------------------------------------------- shell */
 export function Card({
@@ -19,15 +19,11 @@ export function Card({
 }) {
   return (
     <section
-      className={`rounded-lg border border-[var(--color-line)] bg-[var(--color-panel)] p-4 ${className}`}
+      className={`rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] ${className}`}
     >
       {(title || action) && (
-        <header className="mb-3 flex items-center justify-between gap-3">
-          {title && (
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
-              {title}
-            </h2>
-          )}
+        <header className="mb-3.5 flex items-center justify-between gap-3">
+          {title && <h2 className="eyebrow">{title}</h2>}
           {action}
         </header>
       )}
@@ -46,14 +42,11 @@ export function Stat({
   tone?: string;
 }) {
   return (
-    <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-panel)] p-4">
-      <div
-        className="font-mono text-2xl font-semibold"
-        style={tone ? { color: tone } : undefined}
-      >
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]">
+      <div className="kpi-value" style={tone ? { color: tone } : undefined}>
         {value}
       </div>
-      <div className="mt-1 text-xs text-[var(--color-muted)]">{label}</div>
+      <div className="kpi-label mt-1.5">{label}</div>
     </div>
   );
 }
@@ -63,11 +56,39 @@ export function BandTag({ band }: { band: Band | null }) {
   if (!band) return null;
   const m = BAND_META[band];
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2 py-0.5 text-[11px] font-semibold tracking-wide ${m.text} ${m.ring}`}
-    >
+    <span className={`pill ${m.pill}`}>
+      {/* The marker is not decoration. Red/green encoding fails for a
+          significant fraction of readers, so band is carried by shape and
+          word as well as by hue. */}
       <span aria-hidden>{m.mark}</span>
       {band}
+    </span>
+  );
+}
+
+/** The recommended next step for a payment.
+ *
+ *  Carries a shape marker as well as a colour, for the same reason BandTag
+ *  does: red/green encoding fails for a significant fraction of readers, and
+ *  this is the single most consequential word on the screen. */
+export function ActionTag({
+  action,
+  size = "sm",
+}: {
+  action: Action | null;
+  size?: "sm" | "lg";
+}) {
+  if (!action) return null;
+  const m = ACTION_META[action];
+  return (
+    <span
+      className={`pill ${m.pill} ${
+        size === "lg" ? "px-3.5 py-1.5 text-[13px]" : ""
+      }`}
+      title={m.blurb}
+    >
+      <span aria-hidden>{m.mark}</span>
+      {action}
     </span>
   );
 }
@@ -82,7 +103,7 @@ export function PriorityNumber({
   return (
     <span
       className="font-mono text-[15px] font-semibold"
-      style={{ color: band ? BAND_META[band].color : "var(--color-dim)" }}
+      style={{ color: band ? BAND_META[band].color : "var(--faint)" }}
     >
       {value ?? "-"}
     </span>
@@ -94,12 +115,12 @@ export function PriorityNumber({
 export function TruthTag({ truth }: { truth: Truth | null }) {
   if (!truth)
     return (
-      <span className="rounded border border-[var(--color-line)] px-1.5 font-mono text-[11px] text-[var(--color-dim)]">
+      <span className="rounded border border-[var(--border)] px-1.5 font-mono text-[11px] text-[var(--faint)]">
         benign
       </span>
     );
   return (
-    <span className="rounded border border-[var(--color-ok)]/40 px-1.5 font-mono text-[11px] text-[var(--color-ok)]">
+    <span className="rounded border border-[var(--ok)]/40 px-1.5 font-mono text-[11px] text-[var(--ok)]">
       {truth.role}
       {truth.network ? ` · ${truth.network}` : ""}
     </span>
@@ -111,7 +132,7 @@ export function TruthTag({ truth }: { truth: Truth | null }) {
  *  "no device data" must never look the same. */
 export function NoData({ label = "no data" }: { label?: string }) {
   return (
-    <span className="italic text-[var(--color-dim)]">
+    <span className="text-[var(--faint)]">
       {label} — absence, not zero
     </span>
   );
@@ -120,7 +141,7 @@ export function NoData({ label = "no data" }: { label?: string }) {
 export function Bar({
   value,
   max = 100,
-  color = "var(--color-accent)",
+  color = "var(--accent)",
 }: {
   value: number;
   max?: number;
@@ -128,7 +149,7 @@ export function Bar({
 }) {
   const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
   return (
-    <span className="block h-1.5 overflow-hidden rounded bg-[var(--color-panel2)]">
+    <span className="block h-1.5 overflow-hidden rounded-full bg-[var(--raised)]">
       <span
         className="block h-full rounded transition-[width] duration-500"
         style={{ width: `${pct}%`, background: color }}
@@ -140,7 +161,7 @@ export function Bar({
 /* ------------------------------------------------------------------ states */
 export function Loading({ what = "Loading" }: { what?: string }) {
   return (
-    <div className="fig-pulse p-8 text-center text-sm text-[var(--color-muted)]">
+    <div className="fig-pulse p-8 text-center text-sm text-[var(--muted)]">
       {what}…
     </div>
   );
@@ -148,7 +169,7 @@ export function Loading({ what = "Loading" }: { what?: string }) {
 
 export function Empty({ children }: { children: ReactNode }) {
   return (
-    <div className="p-10 text-center text-sm italic text-[var(--color-dim)]">
+    <div className="p-10 text-center text-sm italic text-[var(--faint)]">
       {children}
     </div>
   );
@@ -167,7 +188,7 @@ export function ErrorState({
         {error.status ? `${error.status} — ` : ""}
         {error.message}
       </p>
-      {hint && <p className="mt-2 text-[var(--color-muted)]">{hint}</p>}
+      {hint && <p className="mt-2 text-[var(--muted)]">{hint}</p>}
     </div>
   );
 }
@@ -181,10 +202,10 @@ export function Notice({
 }) {
   const cls =
     tone === "warn"
-      ? "border-[var(--color-elev)]/30 bg-[var(--color-elev)]/8 text-[var(--color-elev)]"
-      : "border-[var(--color-accent)]/30 bg-[var(--color-accent)]/8 text-[var(--color-accent)]";
+      ? "border-[var(--med-line)] bg-[var(--med-soft)] text-[var(--med)]"
+      : "border-[var(--accent-line)] bg-[var(--accent-soft)] text-[var(--accent)]";
   return (
-    <div className={`mt-3 rounded-md border px-3 py-2 text-xs ${cls}`}>
+    <div className={`mt-3 rounded-lg border px-3.5 py-2.5 text-xs ${cls}`}>
       {children}
     </div>
   );
@@ -195,7 +216,7 @@ export function Notice({
 export function CompletenessNote({ c }: { c: Completeness }) {
   if (c.complete)
     return (
-      <p className="mt-2 text-xs text-[var(--color-dim)]">
+      <p className="mt-2 text-xs text-[var(--faint)]">
         Complete within the stated bounds.
       </p>
     );
@@ -221,7 +242,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="flex items-center gap-2 text-xs text-[var(--color-muted)]">
+    <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
       {label}
       {children}
     </label>
@@ -229,7 +250,7 @@ export function Field({
 }
 
 export const inputCls =
-  "rounded-md border border-[var(--color-line)] bg-[var(--color-panel2)] px-2.5 py-1.5 text-sm text-[var(--color-ink)] outline-none focus:border-[var(--color-accent)]";
+  "rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] outline-none transition-colors focus:border-[var(--accent)]";
 
 export function Button({
   children,
@@ -242,15 +263,18 @@ export function Button({
   variant?: "solid" | "ghost";
   type?: "button" | "submit";
 }) {
+  // Solid buttons are white-on-accent in both themes: the accent is chosen to
+  // carry white text at AA in light and dark, so the label does not need to
+  // flip colour with the theme.
   const cls =
     variant === "solid"
-      ? "bg-[var(--color-accent)] text-[#04121f] font-semibold hover:brightness-110"
-      : "border border-[var(--color-line)] text-[var(--color-ink)] hover:bg-[var(--color-panel2)]";
+      ? "bg-[var(--accent)] text-white font-semibold hover:brightness-110"
+      : "border border-[var(--border)] text-[var(--text)] hover:bg-[var(--sunken)]";
   return (
     <button
       type={type}
       onClick={onClick}
-      className={`cursor-pointer rounded-md px-3.5 py-1.5 text-sm transition ${cls}`}
+      className={`cursor-pointer rounded-lg px-4 py-2 text-sm transition ${cls}`}
     >
       {children}
     </button>
@@ -261,7 +285,7 @@ export function AccountLink({ id }: { id: string }) {
   return (
     <Link
       href={`/case/${encodeURIComponent(id)}`}
-      className="font-mono text-[var(--color-accent)] hover:underline"
+      className="font-[family-name:var(--font-mono)] text-[var(--accent)] hover:underline"
     >
       {id}
     </Link>
@@ -272,7 +296,7 @@ export function AccountLink({ id }: { id: string }) {
  *  shown. */
 export function Disclaimer({ text }: { text?: string }) {
   return (
-    <p className="mt-4 text-xs text-[var(--color-dim)]">
+    <p className="mt-4 border-t border-[var(--hair)] pt-3 text-xs text-[var(--faint)]">
       {text ??
         "Investigation priority assessment. Not a determination of fraud or of any person's conduct."}
     </p>

@@ -64,7 +64,34 @@ export interface Signal {
 export interface Component {
   score: number | null;
   weight: number;
+  /** false means no telemetry existed, so nothing could be evaluated */
   available: boolean;
+  /** true means the checks ran and found nothing unusual — which is a
+   *  different statement from having no data, and must not look the same */
+  clean?: boolean;
+}
+
+export interface DeviceAttributes {
+  user_agent: string | null;
+  platform: string | null;
+  screen: string | null;
+  viewport: string | null;
+  pixel_ratio: number | null;
+  timezone: string | null;
+  tz_offset_min: number | null;
+  language: string | null;
+  languages: string | null;
+  cpu_cores: number | null;
+  device_memory_gb: number | null;
+  touch_points: number | null;
+  gpu_vendor: string | null;
+  gpu_renderer: string | null;
+  canvas_hash: string | null;
+  webgl_hash: string | null;
+  emulator_hint: number;
+  emulator_hints: string[];
+  first_seen: string;
+  last_seen: string;
 }
 
 export interface Movement {
@@ -246,4 +273,251 @@ export interface IntelResult {
   proxy_pools: ProxyPool[];
   total_accounts: number;
   shown: number;
+}
+
+/* --------------------------------------------------------------- live feed */
+/** What the platform recommends happens next. Deliberately not a verdict:
+ *  there is no field anywhere in the schema that asserts fraud, and `HOLD`
+ *  means "a person should look", not "this was fraud". */
+export type Action = "CLEAR" | "MONITOR" | "REVIEW" | "HOLD";
+
+export interface FeedRow {
+  assessment_id: string;
+  transaction_id: string;
+  action: Action;
+  /** What the platform actually did, which is not the same statement as the
+   *  advisory `action`. An assessment at priority 97 recommends HOLD while the
+   *  policy DECLINES outright, and a reader shown only the action goes looking
+   *  for that payment in the held queue -- where it correctly is not, because
+   *  no money was reserved. None moved at all. */
+  decision: "AUTHORISED" | "HELD" | "DECLINED" | null;
+  ledger_status: string | null;
+  confidence: number;
+  priority: number;
+  band: Band;
+  origin: "OBSERVED" | "SIMULATED";
+  src_account_id: string;
+  dst_account_id: string;
+  amount_paise: number;
+  channel: string;
+  note: string | null;
+  device_id: string | null;
+  ip_id: string | null;
+  auth_method: string | null;
+  factor_count: number;
+  top_factor: string | null;
+  checks_run: number;
+  components_evaluated: number;
+  components_total: number;
+  at: string;
+}
+
+export interface RescoreState {
+  pending: number;
+  running: boolean;
+  runs?: number;
+  last: {
+    scored?: number;
+    seconds?: number;
+    ruleset_version?: string;
+    error?: string;
+  } | null;
+}
+
+export interface LiveFeed {
+  rows: FeedRow[];
+  counts: Partial<Record<Action, number>>;
+  total: number;
+  rescore: RescoreState;
+}
+
+/* ------------------------------------------------- transaction assessment */
+/** A test that was evaluated. `fired: false` is a positive statement that the
+ *  check ran and found nothing unusual — not an absence of information. */
+export interface Check {
+  code: string;
+  fired: boolean;
+  text: string;
+  values: Record<string, unknown>;
+}
+
+export interface TxnAssessment {
+  assessment_id: string;
+  action: Action;
+  confidence: number;
+  priority_score: number;
+  band: Band;
+  components: Record<string, Component>;
+  factors: Signal[];
+  checks: Check[];
+  evidence_ids: string[];
+  origin: "OBSERVED" | "SIMULATED";
+  model_version: string | null;
+  ruleset_version: string;
+  as_of: string;
+}
+
+export interface TxnDetail {
+  transaction: {
+    transaction_id: string;
+    at: string;
+    ts_epoch: number;
+    src_account_id: string;
+    dst_account_id: string;
+    amount_paise: number;
+    channel: string;
+    txn_type: string;
+    status: string;
+    note: string | null;
+    evidence_id: string | null;
+  };
+  session: {
+    session_id: string;
+    started_at: string;
+    auth_method: string | null;
+    auth_result: string | null;
+    txn_count: number;
+  } | null;
+  device: {
+    device_id: string;
+    fingerprint_hash: string;
+    os: string | null;
+    model_class: string | null;
+    app_version: string | null;
+    population_share: number | null;
+    first_seen: string | null;
+    last_seen: string | null;
+    attributes: DeviceAttributes | null;
+  } | null;
+  ip: {
+    ip_id: string;
+    ip_address: string;
+    asn: string | null;
+    isp: string | null;
+    network_type: string | null;
+    cgnat_suspected: boolean;
+    geo_country: string | null;
+    geo_region: string | null;
+    geo_city: string | null;
+  } | null;
+  payee: {
+    account_id: string;
+    opened_at: string;
+    account_type: string;
+    merchant_registered: boolean;
+    status: string;
+    priority: number | null;
+    band: Band | null;
+  } | null;
+  assessed: boolean;
+  assessment?: TxnAssessment;
+  limitations?: string[];
+  disclaimer: string;
+}
+
+/* ------------------------------------------------------- authorisation */
+/** What the platform did about a payment. Binding, not advisory. */
+export type Outcome = "AUTHORISED" | "HELD" | "DECLINED";
+
+export interface HeldPayment {
+  transaction_id: string;
+  decision_id: string;
+  src_account_id: string;
+  dst_account_id: string;
+  amount_paise: number;
+  channel: string;
+  note: string | null;
+  priority: number;
+  band: Band;
+  confidence: number;
+  policy_version: string;
+  degraded: boolean;
+  reasons: Signal[];
+  top_reason: string | null;
+  held_at: string;
+  held_for_seconds: number;
+}
+
+export interface HeldQueue {
+  rows: HeldPayment[];
+  total: number;
+  reserved_paise: number;
+}
+
+/* ------------------------------------------------------- rules and policy */
+export interface RuleEntry {
+  rule_id: string;
+  version: number;
+  name: string;
+  component: string;
+  severity: string;
+  contribution: number;
+  conditions: string[];
+  suppressions: string[];
+  explanation: string;
+  fires: number;
+}
+
+export interface CheckEntry {
+  code: string;
+  component: string;
+  description: string;
+  weight: number;
+  hard_block: boolean;
+}
+
+export interface RulesCatalogue {
+  ruleset_version: string;
+  thresholds: { hold_at: number; decline_at: number };
+  rules: RuleEntry[];
+  checks: CheckEntry[];
+}
+
+export interface AccessPolicy {
+  block_anonymisers: boolean;
+  allowed_countries: string[];
+  hold_unknown_country: boolean;
+  trusted_proxy: "none" | "cloudflare";
+  provider: string;
+  detection_source: string;
+  vpn_detection: "FULL" | "LIMITED";
+  blocks_24h: Record<"GEO_BLOCKED" | "ANONYMISER_BLOCKED" | "GEO_UNKNOWN", number>;
+}
+
+/* ------------------------------------------------------------------ chains */
+export interface ChainHop {
+  transaction_id: string | null;
+  src: string;
+  dst: string;
+  amount_paise: number;
+  at: string;
+  device_id: string | null;
+  device_label: string | null;
+  method: "REGISTERED" | "ADDED" | null;
+  outcome: "AUTHORISED" | "HELD" | "DECLINED" | null;
+  fired: string[];
+}
+
+export interface MuleChain {
+  chain_id: string;
+  transaction_id: string;
+  length: number;
+  total_paise: number;
+  first_at: string;
+  last_at: string;
+  outcome: "AUTHORISED" | "HELD" | "DECLINED" | null;
+  added_hops: number;
+  shared_phone: boolean;
+  truncated: boolean;
+  hops: ChainHop[];
+}
+
+/* ----------------------------------------------------------- issued logins */
+export interface IssuedLogin {
+  account_id: string;
+  user_id: string;
+  phone: string;
+  pin: string;
+  vpa: string | null;
+  reissued: boolean;
 }

@@ -162,12 +162,12 @@ export default function NetworkGraph({
       <div
         ref={box}
         style={{ height }}
-        className="w-full rounded-md bg-[var(--color-bg)]"
+        className="w-full rounded-md bg-[var(--page)]"
       />
       <div className="absolute right-2 top-2 flex gap-1.5">
         <button
           onClick={() => cy.current?.fit(undefined, 40)}
-          className="cursor-pointer rounded border border-[var(--color-line)] bg-[var(--color-panel)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+          className="cursor-pointer rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
         >
           Fit
         </button>
@@ -183,7 +183,7 @@ export default function NetworkGraph({
               } as cytoscape.LayoutOptions)
               .run()
           }
-          className="cursor-pointer rounded border border-[var(--color-line)] bg-[var(--color-panel)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+          className="cursor-pointer rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] text-[var(--muted)] hover:text-[var(--text)]"
         >
           Relayout
         </button>
@@ -194,7 +194,7 @@ export default function NetworkGraph({
 
 export function GraphLegend() {
   return (
-    <div className="mt-3 flex flex-wrap gap-4 text-xs text-[var(--color-muted)]">
+    <div className="mt-3 flex flex-wrap gap-4 text-xs text-[var(--muted)]">
       <span className="flex items-center gap-1.5">
         <svg width="20" height="2" aria-hidden>
           <line x1="0" y1="1" x2="20" y2="1" stroke="#4a9eff" strokeWidth="2" />

@@ -80,7 +80,7 @@ function TraceInner() {
           <option>PRORATA</option>
           <option>MAXIMAL</option>
         </select>
-        <label className="flex items-center gap-1.5 text-xs text-[var(--color-muted)]">
+        <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
           depth
           <input
             type="number"
@@ -93,7 +93,7 @@ function TraceInner() {
             }
           />
         </label>
-        <label className="flex items-center gap-1.5 text-xs text-[var(--color-muted)]">
+        <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
           window h
           <input
             type="number"
@@ -106,7 +106,7 @@ function TraceInner() {
         </label>
         <button
           type="submit"
-          className="cursor-pointer rounded-md bg-[var(--color-accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
+          className="cursor-pointer rounded-md bg-[var(--accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
         >
           Trace
         </button>
@@ -137,7 +137,7 @@ function TraceInner() {
           <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
             <Card title="Flow">
               {data.data.edges.length ? (
-                <ol className="divide-y divide-[var(--color-line)]/50">
+                <ol className="divide-y divide-[var(--border)]/50">
                   {data.data.edges.map((e) => (
                     <li
                       key={e.txn_id}
@@ -148,14 +148,14 @@ function TraceInner() {
                         →
                       </span>
                       <AccountLink id={e.to} />
-                      <span className="text-[var(--color-dim)]">
-                        <b className="font-mono text-[var(--color-ink)]">
+                      <span className="text-[var(--faint)]">
+                        <b className="font-mono text-[var(--text)]">
                           {rupees(e.carried_paise)}
                         </b>{" "}
                         <span className="font-mono text-xs">
                           {shortTime(e.ts)}
                         </span>{" "}
-                        <span className="rounded bg-[var(--color-panel2)] px-1.5 text-xs">
+                        <span className="rounded bg-[var(--raised)] px-1.5 text-xs">
                           {e.channel}
                         </span>
                       </span>
@@ -209,11 +209,11 @@ function TraceInner() {
 
 function Row({ k, v, hint }: { k: string; v: string; hint?: string }) {
   return (
-    <tr className="border-b border-[var(--color-line)]/40">
-      <td className="px-1 py-1.5 align-top text-[var(--color-muted)]">
+    <tr className="border-b border-[var(--border)]/40">
+      <td className="px-1 py-1.5 align-top text-[var(--muted)]">
         {k}
         {hint && (
-          <span className="block text-[11px] text-[var(--color-dim)]">
+          <span className="block text-[11px] text-[var(--faint)]">
             {hint}
           </span>
         )}

@@ -24,12 +24,12 @@ export default function CaseSearchPage() {
         />
         <button
           type="submit"
-          className="cursor-pointer rounded-md bg-[var(--color-accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
+          className="cursor-pointer rounded-md bg-[var(--accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
         >
           Open
         </button>
       </form>
-      <p className="mt-3 text-xs text-[var(--color-muted)]">
+      <p className="mt-3 text-xs text-[var(--muted)]">
         Or pick an account from the queue.
       </p>
     </Card>

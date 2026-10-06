@@ -4,8 +4,8 @@
 
 const BAND_MARK = { CRITICAL: "◆", HIGH: "▲", ELEVATED: "●",
                     MODERATE: "○", LOW: "·" };
-const BAND_COLOR = { CRITICAL: "#ff4d4d", HIGH: "#ff8c42", ELEVATED: "#ffd166",
-                     MODERATE: "#6ba3d6", LOW: "#5c6b7a" };
+const BAND_COLOR = { CRITICAL: "#dc2626", HIGH: "#ea580c", ELEVATED: "#d97706",
+                     MODERATE: "#2563eb", LOW: "#94a3b8" };
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (t, c, h) => { const n = document.createElement(t);
@@ -33,9 +33,47 @@ const truthTag = (t) => {
   return `<span class="truth">${esc(t.role)} &middot; ${esc(t.network || "")}</span>`;
 };
 
+/* --------------------------------------------------------------- session
+   The workbench answers questions about identifiable people, so it requires a
+   signed-in investigator and the token travels in an Authorization header.
+
+   It is kept in sessionStorage rather than localStorage on purpose: a token in
+   localStorage outlives the tab, the browser restart and the person who walked
+   away from the machine. sessionStorage dies with the tab, which is the right
+   lifetime for a credential that can release somebody's held payment. The cost
+   is signing in again after a restart, which is the correct trade for this. */
+const TOKEN_KEY = "fig-workbench-token";
+let token = null;
+try { token = sessionStorage.getItem(TOKEN_KEY); } catch (_) { token = null; }
+
+function setToken(value, who) {
+  token = value;
+  try {
+    if (value) sessionStorage.setItem(TOKEN_KEY, value);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch (_) { /* private mode: the token simply lives in memory */ }
+  const label = $("#whoami"), out = $("#signout");
+  if (label) label.textContent = who ? `${who.display_name} (${who.role.toLowerCase()})` : "";
+  if (out) out.hidden = !value;
+}
+
+class Unauthenticated extends Error {}
+
 async function api(path) {
-  const r = await fetch(path);
+  const headers = token ? { Authorization: "Bearer " + token } : {};
+  const r = await fetch(path, { headers: headers, cache: "no-store" });
   const body = await r.json().catch(() => ({}));
+  if (r.status === 401) {
+    /* The session went away -- expired, revoked, or the server restarted with
+       a different database. Ask for it again over the top of the current view
+       rather than throwing the investigator back to the dashboard. */
+    setToken(null, null);
+    openGate(body.bootstrap_needed
+      ? "No workbench accounts exist yet. Create one with: "
+        + "python -m fig.cli investigator add --username <name>"
+      : "Your session has ended. Sign in to continue.");
+    throw new Unauthenticated("not signed in");
+  }
   if (!r.ok) throw new Error(body.detail || r.statusText);
   if (body.as_of) $("#asof").textContent = "data as of " + body.as_of;
   return body;
@@ -461,24 +499,24 @@ function draw() {
   edges.forEach(l => {
     const [x1, y1] = P(l.s), [x2, y2] = P(l.t);
     g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2);
-    if (l.type === "MONEY") { g.strokeStyle = "#4a9eff"; g.setLineDash([]); g.lineWidth = 1.4; }
-    else if (l.type === "DEVICE") { g.strokeStyle = "#ff8c42"; g.setLineDash([5, 4]); g.lineWidth = 1.6; }
-    else { g.strokeStyle = "#b57edc"; g.setLineDash([2, 4]); g.lineWidth = 1.4; }
+    if (l.type === "MONEY") { g.strokeStyle = "#2563eb"; g.setLineDash([]); g.lineWidth = 1.4; }
+    else if (l.type === "DEVICE") { g.strokeStyle = "#ea580c"; g.setLineDash([5, 4]); g.lineWidth = 1.6; }
+    else { g.strokeStyle = "#7c3aed"; g.setLineDash([2, 4]); g.lineWidth = 1.4; }
     g.globalAlpha = 0.75; g.stroke(); g.globalAlpha = 1; g.setLineDash([]);
   });
 
   nodes.forEach(n => {
     const [x, y] = P(n);
     g.beginPath(); g.arc(x, y, n.r, 0, Math.PI * 2);
-    g.fillStyle = n.via === "SEED" ? "#e6edf3" : (BAND_COLOR[n.band] || "#5c6b7a");
+    g.fillStyle = n.via === "SEED" ? "#0f172a" : (BAND_COLOR[n.band] || "#94a3b8");
     g.fill();
     if (n.via === "INFRASTRUCTURE") {
-      g.lineWidth = 2; g.strokeStyle = "#ff8c42"; g.stroke();
+      g.lineWidth = 2; g.strokeStyle = "#ea580c"; g.stroke();
     } else if (n.via === "SEED") {
-      g.lineWidth = 2.5; g.strokeStyle = "#4a9eff"; g.stroke();
+      g.lineWidth = 2.5; g.strokeStyle = "#2563eb"; g.stroke();
     }
     if (n.r > 8 || n.via === "SEED") {
-      g.fillStyle = "#8b98a5"; g.font = "10px ui-monospace, monospace";
+      g.fillStyle = "#64748b"; g.font = "10px 'JetBrains Mono', ui-monospace, monospace";
       g.textAlign = "center";
       g.fillText(n.id, x, y - n.r - 4);
     }
@@ -647,4 +685,130 @@ async function loadEvaluation() {
   }
 }
 
-route();
+/* ------------------------------------------------------------------ gate */
+
+/* The demonstration roster, when the backend is running in demo mode.
+   Clicking one fills the fields rather than signing in outright: the person
+   demonstrating gets to point at the credential going into the box, which is
+   the part worth showing on a page whose whole subject is who may act. */
+function renderDemoAccounts(accounts) {
+  const box = $("#gate-demo");
+  if (!box) return;
+  if (!accounts.length) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML =
+    '<span class="eyebrow">Demonstration mode &middot; FIG_DEMO_MODE is set</span>'
+    + accounts.map((a, i) =>
+        `<button type="button" data-demo="${i}" title="${esc(a.can)}">
+           <span class="r">${esc(a.role.toLowerCase())}</span>
+           <span class="u">${esc(a.username)}</span>
+           <span class="p">${esc(a.password)}</span>
+           <span class="c">${esc(a.can)}</span>
+         </button>`).join("")
+    + '<p class="why">These accounts exist only because the platform is running '
+    + 'in demonstration mode, and the platform created them itself. Real accounts '
+    + 'are never listed here, and no real password can be — they are stored '
+    + 'as hashes the server cannot reverse.</p>';
+  box.querySelectorAll("button[data-demo]").forEach(b => {
+    b.onclick = () => {
+      const a = accounts[Number(b.dataset.demo)];
+      $("#gate-user").value = a.username;
+      $("#gate-pass").value = a.password;
+      $("#gate-err").textContent = "";
+    };
+  });
+}
+
+function openGate(message) {
+  const gate = $("#gate");
+  if (!gate) return;
+  gate.hidden = false;
+  $("#gate-err").textContent = message || "";
+  const user = $("#gate-user");
+  if (user) user.focus();
+  /* Re-read on every open, not only at boot. The gate also opens when a
+     session expires mid-investigation, and the roster has to be there then
+     too -- otherwise it appears on a cold start and mysteriously does not
+     after a timeout. */
+  fetch("/api/investigator/status", { cache: "no-store" })
+    .then(r => r.json())
+    .then(b => renderDemoAccounts(b.demo_accounts || []))
+    .catch(() => { /* a convenience must never block signing in */ });
+}
+
+function closeGate() {
+  const gate = $("#gate");
+  if (gate) gate.hidden = true;
+}
+
+$("#gate-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const go = $("#gate-go");
+  const err = $("#gate-err");
+  go.disabled = true;
+  err.textContent = "";
+  try {
+    const r = await fetch("/api/investigator/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: $("#gate-user").value,
+        password: $("#gate-pass").value,
+      }),
+      cache: "no-store",
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.detail || r.statusText);
+    setToken(body.token, body);
+    $("#gate-pass").value = "";
+    closeGate();
+    route();
+  } catch (ex) {
+    err.textContent = ex.message;
+  } finally {
+    go.disabled = false;
+  }
+});
+
+$("#signout").addEventListener("click", async () => {
+  const held = token;
+  setToken(null, null);
+  /* Revoked server-side as well as forgotten here. Dropping the token from the
+     browser alone leaves a live session on the server that anyone holding a
+     copy could still use. */
+  if (held) {
+    try {
+      await fetch("/api/investigator/logout", {
+        method: "POST", headers: { Authorization: "Bearer " + held },
+      });
+    } catch (_) { /* signing out locally is what matters */ }
+  }
+  openGate("Signed out.");
+});
+
+/* Boot. With no token the gate opens immediately and nothing is fetched; with
+   one, the first request settles whether it is still good. */
+async function boot() {
+  if (!token) {
+    let note = "";
+    try {
+      const r = await fetch("/api/investigator/status", { cache: "no-store" });
+      const body = await r.json();
+      if (body.bootstrap_needed) {
+        note = "No workbench accounts exist yet. Create one with: "
+             + "python -m fig.cli investigator add --username <name>";
+      }
+    } catch (_) { /* the status probe is a courtesy, not a requirement */ }
+    openGate(note);
+    return;
+  }
+  try {
+    const who = await api("/api/investigator/me");
+    setToken(token, who);
+    route();
+  } catch (ex) {
+    if (!(ex instanceof Unauthenticated)) openGate(ex.message);
+  }
+}
+
+boot();

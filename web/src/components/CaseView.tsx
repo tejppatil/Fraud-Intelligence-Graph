@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useAccount } from "@/lib/api";
 import { BAND_META, duration, percent, rupees, shortTime } from "@/lib/format";
 import type { AccountDetail } from "@/lib/types";
+import IssueLogin from "./IssueLogin";
 import {
   AccountLink,
   Bar,
@@ -35,18 +36,16 @@ export default function CaseView({ id }: { id: string }) {
               reasons are the part an analyst can act on or challenge. */}
           <Card title="Why this is prioritised">
             {live.length ? (
-              <ol className="divide-y divide-[var(--color-line)]/50">
+              <ol className="divide-y divide-[var(--border)]/50">
                 {live.map((s, i) => (
                   <li key={`${s.source}-${i}`} className="flex gap-3 py-2.5">
-                    <span className="w-4 shrink-0 font-mono text-xs text-[var(--color-dim)]">
+                    <span className="w-4 shrink-0 font-mono text-xs text-[var(--faint)]">
                       {i + 1}
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded bg-[var(--color-accent)]/10 px-1.5 py-0.5 font-mono text-[11px] text-[var(--color-accent)]">
-                          {s.source}
-                        </span>
-                        <span className="font-mono text-xs font-semibold text-[var(--color-ok)]">
+                        <SourceTag source={s.source} />
+                        <span className="font-mono text-xs font-semibold text-[var(--ok)]">
                           +{s.contribution.toFixed(0)}
                         </span>
                       </div>
@@ -56,27 +55,25 @@ export default function CaseView({ id }: { id: string }) {
                 ))}
               </ol>
             ) : (
-              <p className="italic text-[var(--color-dim)]">
+              <p className="italic text-[var(--faint)]">
                 No contributing signal.
               </p>
             )}
 
             {suppressed.length > 0 && (
               <>
-                <h3 className="mt-4 mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+                <h3 className="mt-4 mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
                   Suppressed
                 </h3>
-                <p className="mb-2 text-xs text-[var(--color-muted)]">
+                <p className="mb-2 text-xs text-[var(--muted)]">
                   These fired but contribute nothing: the account belongs to a
                   population the rule declares it must not flag.
                 </p>
-                <ul className="divide-y divide-[var(--color-line)]/50 opacity-60">
+                <ul className="divide-y divide-[var(--border)]/50 opacity-60">
                   {suppressed.map((s, i) => (
                     <li key={`sup-${i}`} className="py-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[11px] text-[var(--color-accent)]">
-                          {s.source}
-                        </span>
+                        <SourceTag source={s.source} plain />
                         <span className="rounded border border-[var(--color-elev)] px-1.5 text-[11px] text-[var(--color-elev)]">
                           suppressed: {s.suppressed_by}
                         </span>
@@ -94,18 +91,18 @@ export default function CaseView({ id }: { id: string }) {
               <span
                 className="font-mono text-3xl font-semibold"
                 style={{
-                  color: d.band ? BAND_META[d.band].color : "var(--color-dim)",
+                  color: d.band ? BAND_META[d.band].color : "var(--faint)",
                 }}
               >
                 {d.priority ?? "—"}
               </span>
               <BandTag band={d.band} />
-              <span className="font-mono text-xs text-[var(--color-dim)]">
+              <span className="font-mono text-xs text-[var(--faint)]">
                 corroboration ×{(1 + 0.35 * d.corroboration).toFixed(2)}
               </span>
             </div>
 
-            <h3 className="mt-4 mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+            <h3 className="mt-4 mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
               Components
             </h3>
             <div className="space-y-1.5">
@@ -116,7 +113,7 @@ export default function CaseView({ id }: { id: string }) {
                 >
                   <span
                     className={
-                      c.available ? "" : "text-[var(--color-muted)]"
+                      c.available ? "" : "text-[var(--muted)]"
                     }
                   >
                     {name.replace(/_/g, " ")}
@@ -126,7 +123,7 @@ export default function CaseView({ id }: { id: string }) {
                       <Bar value={c.score ?? 0} />
                       <span className="text-right font-mono text-xs">
                         {c.score?.toFixed(0)}
-                        <span className="text-[var(--color-dim)]">
+                        <span className="text-[var(--faint)]">
                           {" "}
                           ×{c.weight}
                         </span>
@@ -140,7 +137,7 @@ export default function CaseView({ id }: { id: string }) {
                 </div>
               ))}
             </div>
-            <p className="mt-3 text-[11px] text-[var(--color-dim)]">
+            <p className="mt-3 text-[11px] text-[var(--faint)]">
               Unavailable components are excluded from the weighted mean rather
               than counted as zero. ruleset {d.ruleset_version ?? "n/a"}.
             </p>
@@ -154,13 +151,13 @@ export default function CaseView({ id }: { id: string }) {
               <div className="flex gap-2">
                 <Link
                   href={`/trace?seed=${encodeURIComponent(d.account)}`}
-                  className="rounded-md border border-[var(--color-line)] px-3 py-1 text-xs hover:bg-[var(--color-panel2)]"
+                  className="rounded-md border border-[var(--border)] px-3 py-1 text-xs hover:bg-[var(--raised)]"
                 >
                   Trace funds
                 </Link>
                 <Link
                   href={`/network/${encodeURIComponent(d.account)}`}
-                  className="rounded-md border border-[var(--color-line)] px-3 py-1 text-xs hover:bg-[var(--color-panel2)]"
+                  className="rounded-md border border-[var(--border)] px-3 py-1 text-xs hover:bg-[var(--raised)]"
                 >
                   Expand network
                 </Link>
@@ -187,6 +184,7 @@ export default function CaseView({ id }: { id: string }) {
               Evaluation overlay — ground truth: <TruthTag truth={d.truth} />.
               Never available to any detector, rule or score.
             </Notice>
+            <IssueLogin account={d.account} />
           </Card>
 
           <Card title="Behavioural profile">
@@ -197,18 +195,18 @@ export default function CaseView({ id }: { id: string }) {
             <div className="max-h-72 overflow-auto">
               <table className="w-full border-collapse text-[13px]">
                 <thead>
-                  <tr className="text-[11px] uppercase tracking-wider text-[var(--color-muted)]">
-                    <th className="border-b border-[var(--color-line)] px-2 py-1.5 text-left font-medium" />
-                    <th className="border-b border-[var(--color-line)] px-2 py-1.5 text-left font-medium">
+                  <tr className="text-[11px] uppercase tracking-wider text-[var(--muted)]">
+                    <th className="border-b border-[var(--border)] px-2 py-1.5 text-left font-medium" />
+                    <th className="border-b border-[var(--border)] px-2 py-1.5 text-left font-medium">
                       Counterparty
                     </th>
-                    <th className="border-b border-[var(--color-line)] px-2 py-1.5 text-right font-medium">
+                    <th className="border-b border-[var(--border)] px-2 py-1.5 text-right font-medium">
                       Amount
                     </th>
-                    <th className="border-b border-[var(--color-line)] px-2 py-1.5 text-left font-medium">
+                    <th className="border-b border-[var(--border)] px-2 py-1.5 text-left font-medium">
                       When
                     </th>
-                    <th className="border-b border-[var(--color-line)] px-2 py-1.5 text-left font-medium">
+                    <th className="border-b border-[var(--border)] px-2 py-1.5 text-left font-medium">
                       Channel
                     </th>
                   </tr>
@@ -217,13 +215,13 @@ export default function CaseView({ id }: { id: string }) {
                   {d.flows.recent.map((t) => (
                     <tr
                       key={t.txn}
-                      className="border-b border-[var(--color-line)]/40"
+                      className="border-b border-[var(--border)]/40"
                     >
                       <td
                         className={`px-2 py-1.5 font-mono text-xs ${
                           t.direction === "IN"
-                            ? "text-[var(--color-ok)]"
-                            : "text-[var(--color-dim)]"
+                            ? "text-[var(--ok)]"
+                            : "text-[var(--faint)]"
                         }`}
                       >
                         {t.direction}
@@ -234,13 +232,13 @@ export default function CaseView({ id }: { id: string }) {
                       <td className="px-2 py-1.5 text-right font-mono">
                         {rupees(t.amount_paise)}
                       </td>
-                      <td className="px-2 py-1.5 font-mono text-xs text-[var(--color-dim)]">
+                      <td className="px-2 py-1.5 font-mono text-xs text-[var(--faint)]">
                         {shortTime(t.ts)}
                       </td>
                       <td className="px-2 py-1.5">
                         <Link
                           href={`/trace?seed=${encodeURIComponent(t.txn)}`}
-                          className="text-[var(--color-accent)] hover:underline"
+                          className="text-[var(--accent)] hover:underline"
                         >
                           {t.channel}
                         </Link>
@@ -263,7 +261,7 @@ function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div className="font-mono text-lg font-semibold">{value}</div>
-      <div className="text-xs text-[var(--color-muted)]">{label}</div>
+      <div className="text-xs text-[var(--muted)]">{label}</div>
     </div>
   );
 }
@@ -312,8 +310,8 @@ function ProfileTable({ d }: { d: AccountDetail }) {
     <table className="w-full border-collapse text-[13px]">
       <tbody>
         {rows.map(([label, node]) => (
-          <tr key={label} className="border-b border-[var(--color-line)]/40">
-            <td className="px-2 py-1.5 text-[var(--color-muted)]">{label}</td>
+          <tr key={label} className="border-b border-[var(--border)]/40">
+            <td className="px-2 py-1.5 text-[var(--muted)]">{label}</td>
             <td className="px-2 py-1.5 text-right">{node}</td>
           </tr>
         ))}
@@ -327,11 +325,29 @@ function Val({ v, z }: { v: string; z: number | null }) {
     <span className="font-mono">
       {v}
       {z != null && (
-        <span className="ml-2 text-xs text-[var(--color-dim)]">
+        <span className="ml-2 text-xs text-[var(--faint)]">
           (peer z {z > 0 ? "+" : ""}
           {z.toFixed(1)})
         </span>
       )}
     </span>
+  );
+}
+
+/** A signal's source, linked to its entry on the Rules page when it has one.
+ *  Account rules are `RULE-nnn`; detector names have no entry, so stay text. */
+function SourceTag({ source, plain = false }: { source: string; plain?: boolean }) {
+  const cls = plain
+    ? "font-mono text-[11px] text-[var(--accent)]"
+    : "rounded bg-[var(--accent)]/10 px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent)]";
+  if (!/^RULE-\d+$/.test(source)) return <span className={cls}>{source}</span>;
+  return (
+    <Link
+      href={`/rules#${source}`}
+      className={`${cls} hover:underline`}
+      title="What this rule tests"
+    >
+      {source}
+    </Link>
   );
 }

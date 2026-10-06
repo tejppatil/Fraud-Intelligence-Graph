@@ -1,0 +1,19 @@
+{
+  "name": "FigPay",
+  "short_name": "FigPay",
+  "description": "Demonstration payment app for the Fraud Intelligence Graph",
+  "start_url": "/app",
+  "scope": "/app",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1220",
+  "theme_color": "#0b1220",
+  "icons": [
+    {
+      "src": "/payapp/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

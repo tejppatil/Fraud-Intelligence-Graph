@@ -55,6 +55,34 @@ LEVELS: dict[str, Sophistication] = {
     "L4": Sophistication("L4", (7200, 43200), (0.70, 0.88), 1, 1.00, 4.5, 1, 9),
 }
 
+#: Adversarial levels for the robustness population.
+#:
+#: Each value moves for a stated reason, and every reason is a rule the
+#: `scripts/rule_coupling.py` map showed depends on that dial. The point is not
+#: to add noise -- it is to evaluate the detector at parameter values other than
+#: the ones its rules were written against.
+#:
+#:   retention up           RULE-001 and RULE-002 key on short retention
+#:                          (`p10_retention_s`). Real layering is not always
+#:                          fast; a day of dwell is still layering.
+#:   forward_ratio down     RULE-001, RULE-002, RULE-006 and RULE-014 key on
+#:                          near-total forwarding. A mule that keeps a third
+#:                          looks less like a pass-through and is still a mule.
+#:   cover_txns up          RULE-014 keys on thin history. More ordinary traffic
+#:                          makes the mule's profile less distinguishable, which
+#:                          is exactly what a competent operator would arrange.
+#:   own_ip_prob to 1.0     RULE-008 and RULE-013 key on address sharing.
+#:   accounts_per_device 1  RULE-003 and RULE-015 key on device sharing.
+#:   round_to 1            removes the rounding artefact entirely.
+#:   fan_cap tighter        RULE-001 and RULE-006 key on high fan-in.
+HARD_LEVELS: dict[str, Sophistication] = {
+    "L0": Sophistication("L0", (600, 7200), (0.80, 0.94), 6, 0.40, 1.5, 100, 40),
+    "L1": Sophistication("L1", (3600, 28800), (0.72, 0.90), 3, 0.70, 3.0, 10, 20),
+    "L2": Sophistication("L2", (10800, 86400), (0.62, 0.85), 2, 0.90, 5.0, 1, 12),
+    "L3": Sophistication("L3", (43200, 259200), (0.55, 0.80), 1, 1.00, 7.5, 1, 8),
+    "L4": Sophistication("L4", (86400, 432000), (0.45, 0.75), 1, 1.00, 10.0, 1, 5),
+}
+
 
 @dataclass
 class FraudNetwork:
@@ -120,7 +148,29 @@ class NetworkBuilder:
         return self._amount(int(amount * self.rng.uniform(lo, hi)))
 
     def _emit(self, src: str, dst: str, amount: int, ts: int,
-              channel: str = "UPI", txn_type: str = "P2P") -> None:
+              channel: str = "UPI", txn_type: str = "P2P",
+              leg: str = "LAYER") -> None:
+        """Record one transaction, saying which part of the network it is.
+
+        `leg` is the label this builder has always known and never written
+        down, and the absence of it made the platform's central claim
+        unmeasurable. Every number in the evaluation was about ranking
+        *accounts*, because account membership was the only ground truth that
+        survived generation -- so the authorisation layer, which rules on
+        *payments*, had nothing to be scored against.
+
+        Four legs, and the distinction between them matters:
+
+          COLLECT  a victim's money entering the network. Fraudulent.
+          LAYER    movement between members to obscure the trail. Fraudulent.
+          CASHOUT  the exit. Fraudulent.
+          COVER    ordinary traffic the generator adds to dilute a mule's
+                   profile. **Not** fraudulent, and this is the reason a label
+                   cannot be inferred from "who sent it": a mule account's
+                   grocery payment is a real grocery payment. Treating every
+                   transaction touching a member as fraud would inflate the
+                   positive class by an order of magnitude and measure nothing.
+        """
         if amount <= 0 or ts > self.t_end:
             return
         self._seq += 1
@@ -134,6 +184,7 @@ class NetworkBuilder:
                 "txn_type": txn_type,
                 "status": "SUCCESS",
                 "narration": "",
+                "leg": leg,
             }
         )
 
@@ -144,9 +195,11 @@ class NetworkBuilder:
             ts = self.rng.randint(start, self.t_end)
             amount = rupees(self.rng.uniform(120, 2_400))
             if self.rng.random() < 0.5:
-                self._emit(self.pick_external(), account, amount, ts)
+                self._emit(self.pick_external(), account, amount, ts,
+                           leg="COVER")
             else:
-                self._emit(account, self.pick_external(), amount, ts)
+                self._emit(account, self.pick_external(), amount, ts,
+                           leg="COVER")
 
     def _collect(self, target: str, n_victims: int, start: int) -> tuple[int, int]:
         """Victims pay into a collection account. Returns (total, last_ts)."""
@@ -159,14 +212,15 @@ class NetworkBuilder:
             amount = self._amount(rupees(self.rng.lognormvariate(10.4, 0.8)))
             amount = min(amount, rupees(480_000))
             ts = start + self.rng.randint(0, 6 * HOUR)
-            self._emit(victim, target, amount, ts)
+            self._emit(victim, target, amount, ts, leg="COLLECT")
             total += amount
             last = max(last, ts)
         return total, last
 
     def _cashout(self, account: str, amount: int, ts: int) -> None:
         sink = self.pick_external()
-        self._emit(account, sink, amount, ts, channel="CASHOUT", txn_type="CASHOUT")
+        self._emit(account, sink, amount, ts, channel="CASHOUT",
+                   txn_type="CASHOUT", leg="CASHOUT")
 
     # ------------------------------------------------------------- templates
     def build(self) -> FraudNetwork:
@@ -314,6 +368,52 @@ class NetworkBuilder:
                        ts + self.rng.randint(0, 2 * HOUR))
         self._cashout(out, self._forward(total), ts + 3 * HOUR)
 
+    def _t_shared_sink(self) -> None:
+        """Several independent collection points draining into one shared exit.
+
+        Held out deliberately. Every existing template is a single connected
+        operation: one collection point, one flow, one cash-out, so the fan-in
+        and pass-through rules see a structure built around a single hub. Real
+        operations rent a cash-out channel and several otherwise-unrelated
+        collectors use it, which produces a network whose members share almost
+        no money path with each other -- they meet only at the sink, and only
+        after a delay.
+
+        No rule in `rules.yaml` describes this. `RULE-001` and `RULE-006` look
+        for fan-in at the collector, which here is modest and spread across
+        several accounts; the chain rules look for a path, and there is no path
+        between collectors at all. It is structurally valid under the project's
+        model -- the roles, the legs and the ground truth are the existing ones
+        -- and it is not the shape the rules were written for.
+        """
+        sink = self._account("CASHOUT")
+        n_arms = self.rng.randint(3, 5)
+        pooled = 0
+        last = self.t0
+        for _ in range(n_arms):
+            col = self._account("COLLECTION")
+            # Modest fan-in per collector, deliberately under the fan_cap the
+            # collection rules key on.
+            total, ts = self._collect(col, self.rng.randint(3, 8), self.t0)
+            # One intermediate hop, so the money does not walk straight in.
+            hop = self._account("LAYERING")
+            ts += self._retention()
+            carried = self._forward(total)
+            self._emit(col, hop, carried, ts)
+            # A long, staggered delay before the shared exit: the arms arrive at
+            # the sink days apart, so nothing about the sink looks bursty.
+            ts += self._retention() * self.rng.randint(2, 6)
+            carried = self._forward(carried)
+            self._emit(hop, sink, carried, ts)
+            pooled += carried
+            last = max(last, ts)
+        # The sink drains in several tranches rather than one, so no single
+        # cash-out is large relative to the account's own history.
+        tranches = self.rng.randint(2, 4)
+        for i in range(tranches):
+            self._cashout(sink, self._forward(pooled // tranches),
+                          last + self._retention() * (i + 1))
+
     def _t_multi_tier(self) -> None:
         """Complete operation: collection -> layering -> distribution -> cash-out."""
         collectors = [self._account("COLLECTION") for _ in range(self.rng.randint(2, 4))]
@@ -371,4 +471,7 @@ TEMPLATES = (
     "circular",
     "dormant",
     "multi_tier",
+    # Held out for the robustness population: several unrelated collectors
+    # draining into one rented exit. No rule in rules.yaml describes it.
+    "shared_sink",
 )

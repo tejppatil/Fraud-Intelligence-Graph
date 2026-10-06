@@ -26,11 +26,14 @@ python-multipart>=0.0.9  # form parsing for FastAPI
 # ------------------------------------------- excel access-log ingestion
 openpyxl>=3.1            # reads the .xlsx access-log exports
 
-# ------------------------------------------------------------ optional
-# Machine learning layer, not yet wired into the pipeline:
-# scikit-learn>=1.3
-# lightgbm>=4.0
-# shap>=0.44
+# ------------------------------------------- machine learning layer
+# Required for `fig.ml`: the mule classifier, its calibration, its SHAP
+# explanations and the separability audit. The platform runs without them --
+# `analyse` reports the model component as unavailable rather than as zero --
+# so they stay separable from the core install.
+scikit-learn>=1.3
+lightgbm>=4.0
+shap>=0.44
 
 # ---------------------------------------------------------------- dev
 pytest>=8.0

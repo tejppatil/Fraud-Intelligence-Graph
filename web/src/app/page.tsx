@@ -36,7 +36,7 @@ export default function DashboardPage() {
         <Stat
           value={compact(d.counts.risk_scores)}
           label="Accounts scored"
-          tone="var(--color-accent)"
+          tone="var(--accent)"
         />
       </div>
 
@@ -65,7 +65,7 @@ export default function DashboardPage() {
               </div>
             ))}
           </div>
-          <p className="mt-3 text-xs text-[var(--color-muted)]">
+          <p className="mt-3 text-xs text-[var(--muted)]">
             Bands rank investigative attention. They are not verdicts, and the
             schema has no field in which to store one.
           </p>
@@ -86,13 +86,13 @@ export default function DashboardPage() {
                   </span>
                 </div>
               ))}
-              <p className="pt-2 text-xs text-[var(--color-dim)]">
+              <p className="pt-2 text-xs text-[var(--faint)]">
                 ruleset {d.ruleset_version ?? "n/a"} · counts exclude suppressed
                 firings
               </p>
             </div>
           ) : (
-            <p className="italic text-[var(--color-dim)]">
+            <p className="italic text-[var(--faint)]">
               No rule hits yet — run <code className="font-mono">analyse</code>.
             </p>
           )}
@@ -113,7 +113,7 @@ export default function DashboardPage() {
             value={rupees(d.flagged_inflow_paise)}
             label="inflow to accounts in HIGH or CRITICAL"
           />
-          <p className="mt-3 text-xs text-[var(--color-muted)]">
+          <p className="mt-3 text-xs text-[var(--muted)]">
             Total value received by accounts currently in the two top bands. It
             is a scope measure, not a loss estimate: no finding has been made
             about any of this value.

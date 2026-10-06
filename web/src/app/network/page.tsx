@@ -24,12 +24,12 @@ export default function NetworkSearchPage() {
         />
         <button
           type="submit"
-          className="cursor-pointer rounded-md bg-[var(--color-accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
+          className="cursor-pointer rounded-md bg-[var(--accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
         >
           Expand
         </button>
       </form>
-      <p className="mt-3 text-xs text-[var(--color-muted)]">
+      <p className="mt-3 text-xs text-[var(--muted)]">
         Cross-modal expansion alternates edge types: money flow, then shared
         device or address, then money flow again.
       </p>

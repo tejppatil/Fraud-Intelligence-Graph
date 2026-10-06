@@ -17,6 +17,11 @@ from typing import Any, Iterable, Iterator, Sequence
 from ..config import SETTINGS
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+# The live acquisition layer is a separate file so that the canonical schema
+# stays readable as one document. It is applied unconditionally: the tables are
+# empty and harmless on a batch-only database, and their absence would make the
+# API fail at request time rather than at init time.
+LIVE_SCHEMA_PATH = Path(__file__).with_name("schema_live.sql")
 
 
 def utc_now() -> str:
@@ -77,9 +82,9 @@ class Store:
 
     # ---------------------------------------------------------------- schema
     def init_schema(self) -> None:
-        ddl = SCHEMA_PATH.read_text(encoding="utf-8")
         with self.tx() as conn:
-            conn.executescript(ddl)
+            conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+            conn.executescript(LIVE_SCHEMA_PATH.read_text(encoding="utf-8"))
 
     def reset(self) -> None:
         """Drop everything and recreate. Used by tests and by `cli init --force`."""
@@ -190,6 +195,8 @@ class Store:
             "alerts",
             "evidence",
             "ground_truth",
+            "app_users",
+            "txn_assessments",
         ]
         out: dict[str, int] = {}
         for t in tables:

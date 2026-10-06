@@ -276,6 +276,39 @@ CREATE INDEX IF NOT EXISTS idx_gt_role    ON ground_truth(role);
 -- stable over hours. Every lookup is cached with an explicit TTL and the
 -- provider that produced it, so a stale or downgraded answer is visible in the
 -- evidence trail rather than indistinguishable from a fresh one.
+-- Transaction-level evaluation labels.
+--
+-- `ground_truth` above says which *accounts* were in a network. This says which
+-- *payments* were the fraud, and its absence is why every published metric in
+-- this project was about ranking accounts: the authorisation layer rules on
+-- payments before they settle, and there was nothing to score its decisions
+-- against.
+--
+-- The label cannot be derived from the account table, and the reason is the
+-- `leg` column. A mule account also makes ordinary payments -- the generator
+-- adds them deliberately, to dilute the account's profile -- so "either end is
+-- a network member" is true of roughly thirteen times more transactions than
+-- are actually fraudulent. Inferring the label that way would inflate the
+-- positive class with real grocery payments and measure nothing.
+--
+--   COLLECT  a victim's money entering the network
+--   LAYER    movement between members to obscure the trail
+--   CASHOUT  the exit
+--
+-- COVER legs are not recorded here at all, because they are not fraud.
+--
+-- Read only by the evaluator, exactly like `ground_truth`. No detector, rule,
+-- model or assessment may reference this table.
+CREATE TABLE IF NOT EXISTS ground_truth_transactions (
+    transaction_id TEXT PRIMARY KEY REFERENCES transactions(transaction_id),
+    leg            TEXT NOT NULL,          -- COLLECT|LAYER|CASHOUT
+    network_id     TEXT,
+    template       TEXT,
+    sophistication TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_gt_txn_network ON ground_truth_transactions(network_id);
+CREATE INDEX IF NOT EXISTS idx_gt_txn_leg     ON ground_truth_transactions(leg);
+
 CREATE TABLE IF NOT EXISTS ip_intelligence_cache (
     ip_address      TEXT PRIMARY KEY,
     provider        TEXT    NOT NULL,

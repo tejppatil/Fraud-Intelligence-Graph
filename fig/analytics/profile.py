@@ -350,8 +350,15 @@ class ProfileBuilder:
             parts = nx.community.louvain_communities(und, weight="weight", seed=42)
         except Exception:
             parts = nx.connected_components(und)
+        # Community ids are derived from membership, not from the order Louvain
+        # happened to return the partitions in. `enumerate` made the id an
+        # artefact of list position, so a partition that was found second one
+        # run and third the next changed every member's `community_id` without
+        # any account's community actually changing. Keying on the lowest member
+        # makes the id a property of the community itself, and therefore
+        # comparable between runs and between databases.
         out: dict[str, int] = {}
-        for i, comm in enumerate(parts):
+        for i, comm in enumerate(sorted(parts, key=lambda c: min(c) if c else "")):
             for node in comm:
                 out[node] = i
         return out

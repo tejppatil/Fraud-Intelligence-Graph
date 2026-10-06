@@ -1,12 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { useQueue, useSummary } from "@/lib/api";
 import { BAND_ORDER } from "@/lib/format";
 import QueueTable from "@/components/QueueTable";
 import { Card, ErrorState, Loading, inputCls } from "@/components/ui";
 
+/** `useSearchParams` needs a Suspense boundary, as on the trace page. */
 export default function QueuePage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <QueueInner />
+    </Suspense>
+  );
+}
+
+function QueueInner() {
+  // A rule's firing count on the Rules page links here as ?rule=RULE-005, so
+  // the queue shows exactly the accounts that rule is firing on.
+  const rule = useSearchParams().get("rule") ?? undefined;
   const [limit, setLimit] = useState(50);
   const [band, setBand] = useState("");
   const [search, setSearch] = useState("");
@@ -17,10 +31,23 @@ export default function QueuePage() {
     limit,
     band: band || undefined,
     q: applied || undefined,
+    rule,
   });
 
   return (
     <div className="space-y-4">
+      {rule && (
+        <p className="text-sm">
+          Showing accounts{" "}
+          <Link href={`/rules#${rule}`} className="font-mono text-[var(--accent)] hover:underline">
+            {rule}
+          </Link>{" "}
+          fired on in the latest analysis.{" "}
+          <Link href="/queue" className="text-[var(--accent)] hover:underline">
+            Show the whole queue
+          </Link>
+        </p>
+      )}
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
@@ -57,12 +84,12 @@ export default function QueuePage() {
         </select>
         <button
           type="submit"
-          className="cursor-pointer rounded-md bg-[var(--color-accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
+          className="cursor-pointer rounded-md bg-[var(--accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
         >
           Apply
         </button>
         {data && (
-          <span className="text-xs text-[var(--color-muted)]">
+          <span className="text-xs text-[var(--muted)]">
             {data.data.length} accounts
           </span>
         )}
@@ -81,7 +108,7 @@ export default function QueuePage() {
         )}
       </Card>
 
-      <p className="text-xs text-[var(--color-dim)]">
+      <p className="text-xs text-[var(--faint)]">
         The queue is ordered by investigation priority. Working down it is the
         intended interaction, which is why precision at small k matters more
         than global accuracy.

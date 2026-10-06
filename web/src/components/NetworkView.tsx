@@ -56,7 +56,7 @@ export default function NetworkView({ id }: { id: string }) {
           onChange={(e) => setSeed(e.target.value)}
           placeholder="account id"
         />
-        <label className="flex items-center gap-1.5 text-xs text-[var(--color-muted)]">
+        <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
           money hops
           <select
             className={inputCls}
@@ -70,7 +70,7 @@ export default function NetworkView({ id }: { id: string }) {
         </label>
         <button
           type="submit"
-          className="cursor-pointer rounded-md bg-[var(--color-accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
+          className="cursor-pointer rounded-md bg-[var(--accent)] px-3.5 py-1.5 text-sm font-semibold text-[#04121f] hover:brightness-110"
         >
           Expand
         </button>
@@ -125,20 +125,20 @@ export default function NetworkView({ id }: { id: string }) {
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-[13px]">
                   <thead>
-                    <tr className="text-[11px] uppercase tracking-wider text-[var(--color-muted)]">
-                      <th className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium">
+                    <tr className="text-[11px] uppercase tracking-wider text-[var(--muted)]">
+                      <th className="border-b border-[var(--border)] px-2 py-2 text-left font-medium">
                         Account
                       </th>
-                      <th className="border-b border-[var(--color-line)] px-2 py-2 text-right font-medium">
+                      <th className="border-b border-[var(--border)] px-2 py-2 text-right font-medium">
                         Priority
                       </th>
-                      <th className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium">
+                      <th className="border-b border-[var(--border)] px-2 py-2 text-left font-medium">
                         Band
                       </th>
-                      <th className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium">
+                      <th className="border-b border-[var(--border)] px-2 py-2 text-left font-medium">
                         Shared via
                       </th>
-                      <th className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium">
+                      <th className="border-b border-[var(--border)] px-2 py-2 text-left font-medium">
                         Ground truth
                       </th>
                     </tr>
@@ -147,7 +147,7 @@ export default function NetworkView({ id }: { id: string }) {
                     {infra.map((n) => (
                       <tr
                         key={n.id}
-                        className="border-b border-[var(--color-line)]/40"
+                        className="border-b border-[var(--border)]/40"
                       >
                         <td className="px-2 py-1.5">
                           <AccountLink id={n.id} />
@@ -158,7 +158,7 @@ export default function NetworkView({ id }: { id: string }) {
                         <td className="px-2 py-1.5">
                           <BandTag band={n.band} />
                         </td>
-                        <td className="px-2 py-1.5 font-mono text-xs text-[var(--color-dim)]">
+                        <td className="px-2 py-1.5 font-mono text-xs text-[var(--faint)]">
                           {n.links.slice(0, 3).join(", ")}
                         </td>
                         <td className="px-2 py-1.5">

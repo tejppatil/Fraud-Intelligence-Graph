@@ -1,0 +1,146 @@
+name: platform
+
+# The suite has been runnable on one machine since the project started, which
+# means it has been runnable in exactly one environment, by one person, when
+# they remembered. That is not a check -- it is a habit, and habits are what
+# stop being kept during the week before a deadline.
+#
+# Path filters keep the two halves independent: a change under `web/` never
+# triggers a Python run, and a change to the platform never waits on a
+# TypeScript build. The frontend has its own workflow.
+
+on:
+  push:
+    branches: [main, "feature/**"]
+    paths-ignore:
+      - "web/**"
+      - "report/**"
+      - "report-4page/**"
+      - "**/*.md"
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "web/**"
+      - "report/**"
+      - "report-4page/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+jobs:
+  # ------------------------------------------------------------------ lint
+  # Errors only, deliberately. A style gate on a codebase written to one
+  # person's conventions would fail on every line and be switched off within a
+  # week; these rules catch syntax errors, undefined names and f-strings with
+  # no placeholders -- things that are wrong under any convention.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - name: Real errors only
+        run: ruff check fig/ scripts/ tests/ --select=E9,F63,F7,F82,F821
+
+  # ------------------------------------------------------------------ tests
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ matrix.python-version }}-${{ hashFiles('requirements.txt') }}
+      - run: pip install --upgrade pip && pip install -r requirements.txt
+      - name: Run the suite
+        run: python -m pytest tests/ -q --durations=10
+
+  # ------------------------------------------------- invariants under load
+  #
+  # The unit tests show each property holds for a case constructed to exercise
+  # it. This shows they hold for a few hundred payments nobody chose, which is
+  # the question that matters: a rule that behaves on its own scenario can
+  # still produce an unexplained score on the four hundredth ordinary payment.
+  #
+  # It asserts the README's own claims -- no stop without stated reasons, no
+  # unexplained score, the deadline is real, money is conserved -- so a change
+  # that quietly breaks one of them fails here rather than in a viva.
+  invariants:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-3.12-${{ hashFiles('requirements.txt') }}
+      - run: pip install --upgrade pip && pip install -r requirements.txt
+      - name: Payments under load
+        run: python scripts/loadcheck.py --wallets 24 --payments 400
+
+  # ------------------------------------------------------- the pipeline runs
+  #
+  # A green unit suite says the parts work. This says the documented sequence
+  # in the README still produces a ranked queue end to end, on a machine that
+  # has never run it before.
+  pipeline:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-3.12-${{ hashFiles('requirements.txt') }}
+      - run: pip install --upgrade pip && pip install -r requirements.txt
+      - name: generate -> ingest -> analyse -> evaluate
+        run: |
+          python -m fig.cli --db data/ci.db init --force
+          python -m fig.cli --db data/ci.db generate --seed 20260819 --accounts 600 --days 7 --out data/ci
+          python -m fig.cli --db data/ci.db ingest --source data/ci
+          python -m fig.cli --db data/ci.db analyse
+          python -m fig.cli --db data/ci.db queue --limit 10
+          python -m fig.cli --db data/ci.db evaluate
+      - name: The workbench refuses to open without an account
+        run: |
+          python - <<'CHECK'
+          from fastapi.testclient import TestClient
+          from fig.api import server
+
+          server.configure("data/ci.db")
+          with TestClient(server.app) as c:
+              assert c.get("/api/health").status_code == 200
+              for path in ("/api/summary", "/api/queue", "/api/live/held"):
+                  got = c.get(path).status_code
+                  assert got == 401, f"{path} answered {got} with no credential"
+          print("case material is closed by default")
+          CHECK
+
+  # ------------------------------------------------------- dependency audit
+  # Advisory. A transitive advisory in a research build is worth knowing about
+  # and is not a reason to block a commit, so this reports without failing --
+  # and says so, rather than pretending to be a gate.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      - name: Known advisories (advisory only)
+        run: pip-audit -r requirements.txt --desc || true

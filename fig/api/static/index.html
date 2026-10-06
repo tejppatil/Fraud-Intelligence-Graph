@@ -23,6 +23,8 @@
     </nav>
     <span class="spacer"></span>
     <span class="asof" id="asof"></span>
+    <span class="who" id="whoami"></span>
+    <button class="signout" id="signout" hidden>Sign out</button>
   </header>
 
   <main>
@@ -131,6 +133,27 @@
 
   </main>
 </div>
+
+<!-- The workbench shows case material about identifiable people, so it opens
+     closed. Nothing behind this panel is fetched until a session exists. -->
+<div class="gate" id="gate" hidden>
+  <form class="gate-card" id="gate-form">
+    <h1>Fraud Intelligence Graph</h1>
+    <p class="gate-sub">Investigator sign-in</p>
+    <label for="gate-user">Username</label>
+    <input id="gate-user" name="username" autocomplete="username" autofocus required>
+    <label for="gate-pass">Password</label>
+    <input id="gate-pass" name="password" type="password"
+           autocomplete="current-password" required>
+    <div class="gate-demo" id="gate-demo" hidden></div>
+    <div class="gate-err" id="gate-err" role="alert"></div>
+    <button type="submit" id="gate-go">Sign in</button>
+    <p class="gate-note" id="gate-note">
+      Every release and rejection is recorded against the account that made it.
+    </p>
+  </form>
+</div>
+
 <script src="/static/app.js"></script>
 </body>
 </html>

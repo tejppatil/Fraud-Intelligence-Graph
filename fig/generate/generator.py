@@ -33,6 +33,32 @@ class NetworkSpec:
     sophistication: str = "L2"
 
 
+#: The robustness population's network mix.
+#:
+#: Three deliberate differences from DEFAULT_NETWORKS, each aimed at an
+#: assumption the coupling map showed the rules rest on:
+#:
+#:   * `shared_sink` is a topology no rule describes -- several unrelated
+#:     collectors draining into one rented exit, meeting nowhere else.
+#:   * L4 appears, which the standard population never generates, so the
+#:     hardest arm is genuinely held out rather than merely rare.
+#:   * the easy arms are thinned. L0 dominated the standard mix at five
+#:     networks; here it is one, because a population whose fraud is mostly
+#:     unsophisticated flatters any detector.
+HARD_NETWORKS: list[NetworkSpec] = [
+    NetworkSpec("shared_sink", 4, "L3"),
+    NetworkSpec("shared_sink", 2, "L4"),
+    NetworkSpec("multi_tier", 3, "L3"),
+    NetworkSpec("chain", 4, "L2"),
+    NetworkSpec("chain", 2, "L4"),
+    NetworkSpec("split_merge", 3, "L4"),
+    NetworkSpec("smurfing", 2, "L3"),
+    NetworkSpec("fan_out", 2, "L2"),
+    NetworkSpec("circular", 2, "L3"),
+    NetworkSpec("dormant", 2, "L4"),
+    NetworkSpec("collection", 1, "L1"),
+]
+
 DEFAULT_NETWORKS: list[NetworkSpec] = [
     NetworkSpec("multi_tier", 3, "L2"),
     NetworkSpec("chain", 6, "L1"),
@@ -58,16 +84,40 @@ class GeneratorConfig:
     start_date: str = "2026-07-01"
     networks: list[NetworkSpec] = field(default_factory=lambda: list(DEFAULT_NETWORKS))
     telemetry: TelemetryConfig = field(default_factory=TelemetryConfig)
+    #: How an inbound-stream transaction chooses who paid it.
+    #:
+    #: ``circles``  each merchant / gig / self-employed account keeps a stable
+    #:              customer circle and its inbound stream draws from that.
+    #:              Mule accounts are eligible customers.
+    #: ``uniform``  the original behaviour, kept only so the published baseline
+    #:              population stays reproducible. It drew the payer uniformly
+    #:              from every benign account, which drafted each of them as
+    #:              somebody's payer 39 times or more and put a hard floor under
+    #:              benign out-degree that no mule could reach. That floor, not
+    #:              any property of fraud, is what made `out_degree` a perfect
+    #:              classifier. See `scripts/rule_coupling.py` and the README.
+    payer_model: str = "circles"
+    #: ``standard`` reproduces the published population's network mix and
+    #: adversarial parameters. ``hard`` swaps in HARD_NETWORKS and HARD_LEVELS:
+    #: a held-out topology, L4, and every dial the rules depend on moved to a
+    #: different but semantically valid value. The detector is not changed.
+    profile: str = "standard"
     # scale network counts with population so prevalence is size-independent
     scale_networks: bool = True
     out_dir: Path | None = None
 
+    def levels(self) -> dict:
+        from .networks import HARD_LEVELS, LEVELS
+        return HARD_LEVELS if self.profile == "hard" else LEVELS
+
     def scaled_networks(self) -> list[NetworkSpec]:
+        specs = (HARD_NETWORKS if self.profile == "hard" and
+                 self.networks == DEFAULT_NETWORKS else self.networks)
         if not self.scale_networks:
-            return self.networks
+            return specs
         factor = self.n_accounts / REFERENCE_POPULATION
         out: list[NetworkSpec] = []
-        for spec in self.networks:
+        for spec in specs:
             n = max(1, int(round(spec.count * factor)))
             out.append(NetworkSpec(spec.template, n, spec.sophistication))
         return out
@@ -92,11 +142,19 @@ class Generator:
         self.accounts: list[dict] = []
         self.transactions: list[dict] = []
         self.ground_truth: list[dict] = []
+        # Transaction-level ground truth. The account-level table says who was
+        # in a network; this says which *payments* were the fraud. Without it
+        # the authorisation layer -- the part of this platform that rules on
+        # payments before they settle -- has nothing to be scored against, and
+        # every published number is about ranking accounts instead.
+        self.ground_truth_transactions: list[dict] = []
         self._acct_seq = 0
         self._txn_seq = 0
         self._benign_ids: list[str] = []
         self._circles: dict[str, list[str]] = {}
         self._merchants: list[str] = []
+        #: sink account -> the customers who pay it. Stable for the run.
+        self._sink_customers: dict[str, list[str]] = {}
         self.telemetry = TelemetryGenerator(self.rng, cfg.telemetry)
         self.stats: dict[str, object] = {}
 
@@ -143,6 +201,41 @@ class Generator:
             k = self.rng.randint(lo, hi)
             self._circles[aid] = [self.rng.choice(self._benign_ids) for _ in range(k)]
 
+        # ... and each account that *receives* a stream keeps a customer circle.
+        #
+        # This is the correction. The inbound stream used to draw its payer
+        # uniformly from all benign accounts, so with enough inbound traffic
+        # every benign account was drafted as somebody's payer dozens of times
+        # -- measured at a minimum of 39 -- regardless of its own segment. A
+        # DORMANT account, specified at 0.03 payments a day, ended up with a
+        # median out-degree of 60 of which its own behaviour contributed zero.
+        # Mule accounts were never in the draw pool, so they sat below the floor
+        # and `out_degree` separated the classes perfectly with no overlap.
+        #
+        # A circle concentrates that traffic instead of smearing it: an account
+        # in nobody's circle is paid by nobody, which is what lets a dormant
+        # account actually look dormant and lets the two populations overlap.
+        if self.cfg.payer_model == "circles":
+            for seg, aid in zip(self._segments_iter(counts), self._benign_ids):
+                if seg.inbound_rate <= 0:
+                    continue
+                # Size scales with how much inbound the segment receives, so a
+                # busy merchant has many customers and a gig worker fewer,
+                # rather than every sink drawing from the whole population.
+                lo = max(4, int(seg.inbound_rate * 3))
+                hi = max(lo + 4, int(seg.inbound_rate * 12))
+                k = self.rng.randint(lo, hi)
+                self._sink_customers[aid] = [
+                    self.rng.choice(self._benign_ids) for _ in range(k)
+                ]
+
+    def _sink_payer(self, sink: str) -> str:
+        """Who paid this sink. Drawn from its own customers, not the population."""
+        pool = self._sink_customers.get(sink)
+        if not pool:
+            return self.rng.choice(self._benign_ids)
+        return self.rng.choice(pool)
+
     def _segments_iter(self, counts: list[int]):
         for seg, n in zip(SEGMENTS, counts):
             for _ in range(n):
@@ -150,13 +243,24 @@ class Generator:
 
     # ---------------------------------------------------------- transactions
     def _emit(self, src: str, dst: str, amount: int, ts: int,
-              channel: str, txn_type: str, status: str = "SUCCESS") -> None:
+              channel: str, txn_type: str, status: str = "SUCCESS",
+              leg: str = "BENIGN", network_id: str | None = None,
+              template: str | None = None,
+              sophistication: str | None = None) -> None:
         if src == dst or amount <= 0:
             return
         self._txn_seq += 1
         self.transactions.append(
             {
                 "transaction_id": f"TX{self._txn_seq:08d}",
+                # Carried on the row in memory and deliberately not written to
+                # transactions.csv: `dump` uses extrasaction="ignore", so the
+                # ingested transaction table stays exactly what it was and no
+                # detector, rule or model can reach a label.
+                "leg": leg,
+                "network_id": network_id,
+                "template": template,
+                "sophistication": sophistication,
                 "ts_epoch": int(ts),
                 "src_account_id": src,
                 "dst_account_id": dst,
@@ -207,7 +311,7 @@ class Generator:
                             math.log(seg.inbound_amount[0]),
                             seg.inbound_amount[1])))
                         ts = self._hour_of(day_start, seg)
-                        payer = self.rng.choice(self._benign_ids)
+                        payer = self._sink_payer(aid)
                         self._emit(payer, aid, amt, ts, "UPI", "P2M"
                                    if seg.merchant_registered else "P2P")
                         received.append((ts, amt))
@@ -250,7 +354,7 @@ class Generator:
         for spec in self.cfg.scaled_networks():
             if spec.template not in TEMPLATES:
                 raise ValidationError(f"unknown template {spec.template}")
-            level = LEVELS[spec.sophistication]
+            level = self.cfg.levels()[spec.sophistication]
             for _ in range(spec.count):
                 net_seq += 1
                 net_id = f"NET-{net_seq:04d}"
@@ -282,7 +386,10 @@ class Generator:
                 net = builder.build()
                 for t in net.transactions:
                     self._emit(t["src"], t["dst"], t["amount_paise"], t["ts_epoch"],
-                               t["channel"], t["txn_type"], t["status"])
+                               t["channel"], t["txn_type"], t["status"],
+                               leg=t["leg"], network_id=net_id,
+                               template=spec.template,
+                               sophistication=spec.sophistication)
                 for acct, role in net.members.items():
                     self.ground_truth.append(
                         {
@@ -294,6 +401,45 @@ class Generator:
                         }
                     )
 
+    def _mule_consumer_traffic(self) -> None:
+        """Mules also buy things.
+
+        The second half of the payer correction. Sink customer circles are drawn
+        during population build, before any mule account exists, so a circle
+        cannot contain one -- and under the old uniform draw mules were excluded
+        from the pool as well. Either way the generator had made it structurally
+        impossible for a mule ever to appear as an ordinary customer, which is
+        both unrealistic and part of what kept the two out-degree distributions
+        apart.
+
+        This gives each mule a small, varying amount of ordinary consumer
+        activity towards the sinks. The legs are `BENIGN`, because that is what
+        they are: a mule buying groceries is not a laundering leg, and labelling
+        it as one would inflate the positive class exactly as counting cover
+        traffic would.
+
+        The count varies per account and is often zero. A fixed number per mule
+        would replace the benign floor this correction removes with a mule floor,
+        which is the same defect wearing the other hat.
+        """
+        if self.cfg.payer_model != "circles":
+            return
+        sinks = [a for a in self._sink_customers] or self._merchants
+        if not sinks:
+            return
+        mules = [g["account_id"] for g in self.ground_truth]
+        for aid in mules:
+            # Skewed low: most mules make a handful of ordinary payments, some
+            # make none at all, a few behave like an ordinary customer.
+            n = int(abs(self.rng.gauss(0, 6)))
+            for _ in range(min(n, 30)):
+                sink = self.rng.choice(sinks)
+                amount = rupees(max(20.0, self.rng.lognormvariate(math.log(420), 1.1)))
+                ts = self.rng.randint(self.t0, self.t_end)
+                self._emit(aid, sink, amount, ts, "UPI", "P2M")
+                # Registered as a customer, so later inbound draws can pick it.
+                self._sink_customers.setdefault(sink, []).append(aid)
+
     # ------------------------------------------------------------- telemetry
     def _generate_telemetry(self) -> None:
         mule_ids = [g["account_id"] for g in self.ground_truth]
@@ -304,7 +450,7 @@ class Generator:
         home = self.telemetry.assign_benign(self._benign_ids)
         soph_of = {g["network_id"]: g["sophistication"] for g in self.ground_truth}
         for net_id, members in by_network.items():
-            lv = LEVELS[soph_of[net_id]]
+            lv = self.cfg.levels()[soph_of[net_id]]
             home.update(
                 self.telemetry.assign_network(members, lv.accounts_per_device, lv.own_ip_prob)
             )
@@ -414,9 +560,25 @@ class Generator:
         self._build_population()
         self._generate_benign()
         self._generate_fraud()
+        self._mule_consumer_traffic()
         self.transactions.sort(key=lambda t: t["ts_epoch"])
         for i, t in enumerate(self.transactions, start=1):
             t["transaction_id"] = f"TX{i:08d}"
+        # Built after the sort, because that is where the identifiers become
+        # final. COVER legs are excluded: they are ordinary traffic the
+        # generator adds to dilute a mule's profile, and calling them fraud
+        # would inflate the positive class with payments that are not fraud.
+        self.ground_truth_transactions = [
+            {
+                "transaction_id": t["transaction_id"],
+                "leg": t["leg"],
+                "network_id": t["network_id"],
+                "template": t["template"],
+                "sophistication": t["sophistication"],
+            }
+            for t in self.transactions
+            if t.get("leg") in ("COLLECT", "LAYER", "CASHOUT")
+        ]
         self._generate_telemetry()
         return self.validate()
 
@@ -449,6 +611,8 @@ class Generator:
               "ended_epoch", "auth_method", "auth_result", "txn_count"])
         dump("ground_truth.csv", self.ground_truth,
              ["account_id", "role", "network_id", "template", "sophistication"])
+        dump("ground_truth_transactions.csv", self.ground_truth_transactions,
+             ["transaction_id", "leg", "network_id", "template", "sophistication"])
 
         (out_dir / "manifest.json").write_text(
             json.dumps(

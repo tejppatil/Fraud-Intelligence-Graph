@@ -119,6 +119,30 @@ def classify_asn(asn: str | None) -> tuple[str | None, str | None]:
     return None, None
 
 
+@lru_cache(maxsize=2048)
+def asn_is_cgnat(asn: str | None) -> bool:
+    """Whether this ASN is a carrier known to operate carrier-grade NAT.
+
+    The reference records `cgnat_likely` on the Indian mobile carriers, and it
+    is the single most important false-positive control in the digital layer: a
+    CGNAT address is shared by thousands of unrelated subscribers, so a
+    shared-address signal on one would implicate an entire city.
+
+    `IpIntel` deliberately has no field for this -- it describes what a provider
+    can observe about an address, and CGNAT is a property of the carrier -- so
+    it is looked up separately at the point where an address is recorded.
+    """
+    if not asn:
+        return False
+    key = asn.upper().strip()
+    if not key.startswith("AS"):
+        key = "AS" + key.lstrip("as")
+    for entry in load_reference().get(CAT_TRUSTED, {}).get("entries", []):
+        if entry["asn"].upper() == key:
+            return bool(entry.get("cgnat_likely"))
+    return False
+
+
 def home_country() -> str:
     return load_reference().get("home_country", "IN")
 

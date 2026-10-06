@@ -24,24 +24,24 @@ export default function QueueTable({
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-[13px]">
         <thead>
-          <tr className="text-[11px] uppercase tracking-wider text-[var(--color-muted)]">
-            <th className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium">
+          <tr className="text-[11px] uppercase tracking-wider text-[var(--muted)]">
+            <th className="border-b border-[var(--border)] px-2 py-2 text-left font-medium">
               Account
             </th>
-            <th className="border-b border-[var(--color-line)] px-2 py-2 text-right font-medium">
+            <th className="border-b border-[var(--border)] px-2 py-2 text-right font-medium">
               Priority
             </th>
-            <th className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium">
+            <th className="border-b border-[var(--border)] px-2 py-2 text-left font-medium">
               Band
             </th>
-            <th className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium">
+            <th className="border-b border-[var(--border)] px-2 py-2 text-left font-medium">
               Corr
             </th>
-            <th className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium">
+            <th className="border-b border-[var(--border)] px-2 py-2 text-left font-medium">
               Leading reason
             </th>
             {showTruth && (
-              <th className="border-b border-[var(--color-line)] px-2 py-2 text-left font-medium">
+              <th className="border-b border-[var(--border)] px-2 py-2 text-left font-medium">
                 Ground truth
               </th>
             )}
@@ -52,7 +52,7 @@ export default function QueueTable({
             <tr
               key={r.account}
               onClick={() => router.push(`/case/${encodeURIComponent(r.account)}`)}
-              className="cursor-pointer border-b border-[var(--color-line)]/50 hover:bg-[var(--color-panel2)]"
+              className="cursor-pointer border-b border-[var(--border)]/50 hover:bg-[var(--raised)]"
             >
               <td className="px-2 py-2 font-mono">{r.account}</td>
               <td
@@ -64,14 +64,14 @@ export default function QueueTable({
               <td className="px-2 py-2">
                 <BandTag band={r.band} />
               </td>
-              <td className="px-2 py-2 font-mono text-[var(--color-dim)]">
+              <td className="px-2 py-2 font-mono text-[var(--faint)]">
                 {r.corroboration
                   ? `×${(1 + 0.35 * r.corroboration).toFixed(2)}`
                   : "—"}
               </td>
               <td className="max-w-[520px] px-2 py-2">
-                <span className="text-[var(--color-ink)]">{r.top_signal}</span>{" "}
-                <span className="font-mono text-[11px] text-[var(--color-dim)]">
+                <span className="text-[var(--text)]">{r.top_signal}</span>{" "}
+                <span className="font-mono text-[11px] text-[var(--faint)]">
                   [{r.top_source}]
                 </span>
               </td>

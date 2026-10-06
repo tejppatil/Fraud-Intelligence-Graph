@@ -1,37 +1,42 @@
-import type { Band } from "./types";
+import type { Action, Band } from "./types";
 
 /** Band presentation. The marker exists so that band is legible without
  *  relying on colour. */
 export const BAND_META: Record<
   Band,
-  { mark: string; color: string; text: string; ring: string }
+  { mark: string; pill: string; color: string; text: string; ring: string }
 > = {
   CRITICAL: {
     mark: "◆",
+    pill: "pill-crit",
     color: "var(--color-crit)",
     text: "text-[var(--color-crit)]",
     ring: "border-[var(--color-crit)]",
   },
   HIGH: {
     mark: "▲",
+    pill: "pill-high",
     color: "var(--color-high)",
     text: "text-[var(--color-high)]",
     ring: "border-[var(--color-high)]",
   },
   ELEVATED: {
     mark: "●",
+    pill: "pill-med",
     color: "var(--color-elev)",
     text: "text-[var(--color-elev)]",
     ring: "border-[var(--color-elev)]",
   },
   MODERATE: {
     mark: "○",
+    pill: "pill-info",
     color: "var(--color-mod)",
     text: "text-[var(--color-mod)]",
     ring: "border-[var(--color-mod)]",
   },
   LOW: {
     mark: "·",
+    pill: "pill-mute",
     color: "var(--color-low)",
     text: "text-[var(--color-low)]",
     ring: "border-[var(--color-low)]",
@@ -77,4 +82,65 @@ export function compact(n: number | null | undefined): string {
 export function shortTime(iso: string | null | undefined): string {
   if (!iso) return "-";
   return iso.replace("T", " ").replace("Z", "");
+}
+
+/** Recommended action presentation.
+ *
+ *  An action is what the platform suggests happens next, not a finding about
+ *  anyone. Like bands, each carries a marker so it is legible without colour,
+ *  and the ordering below is the ordering used everywhere it is displayed. */
+export const ACTION_META: Record<
+  Action,
+  {
+    mark: string;
+    pill: string;
+    color: string;
+    text: string;
+    ring: string;
+    blurb: string;
+  }
+> = {
+  HOLD: {
+    mark: "◆",
+    pill: "pill-crit",
+    color: "var(--color-crit)",
+    text: "text-[var(--color-crit)]",
+    ring: "border-[var(--color-crit)]",
+    blurb: "Recommend a person look before the money moves",
+  },
+  REVIEW: {
+    mark: "▲",
+    pill: "pill-high",
+    color: "var(--color-high)",
+    text: "text-[var(--color-high)]",
+    ring: "border-[var(--color-high)]",
+    blurb: "Route to an analyst",
+  },
+  MONITOR: {
+    mark: "●",
+    pill: "pill-info",
+    color: "var(--color-elev)",
+    text: "text-[var(--color-elev)]",
+    ring: "border-[var(--color-elev)]",
+    blurb: "Worth watching, not worth stopping",
+  },
+  CLEAR: {
+    mark: "·",
+    pill: "pill-ok",
+    color: "var(--color-low)",
+    text: "text-[var(--color-low)]",
+    ring: "border-[var(--color-low)]",
+    blurb: "Nothing evaluated came back unusual",
+  },
+};
+
+export const ACTION_ORDER: Action[] = ["HOLD", "REVIEW", "MONITOR", "CLEAR"];
+
+/** Confidence is in the assessment, not in any claim about a person: it says
+ *  how much of the available evidence was actually observable. */
+export function confidenceLabel(c: number | null | undefined): string {
+  if (c === null || c === undefined) return "no data";
+  if (c >= 0.75) return "well-evidenced";
+  if (c >= 0.55) return "partly evidenced";
+  return "thinly evidenced";
 }

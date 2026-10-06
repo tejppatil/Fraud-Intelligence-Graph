@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -37,14 +37,34 @@ from ..ip_intelligence.schemas import (
     IpEnrichRequest,
     IpEnrichResponse,
 )
+from ..risk import policy as access_policy
+from ..risk.catalogue import POLICY_CODES, check_catalogue
+from ..risk.rules import RuleEngine
+from . import app_logins, investigators, live, security
 
 STATIC_DIR = Path(__file__).parent / "static"
+PAYAPP_DIR = Path(__file__).parent / "payapp"
 
 app = FastAPI(title="Fraud Intelligence Graph", version="0.1.0")
 
 # The Next.js client runs on its own port in development. Origins are listed
 # explicitly rather than wildcarded: this API serves investigative material
 # about identifiable people and should not be readable from any origin.
+# The companion payment app runs on a phone, which reaches this API on a
+# private LAN address rather than on localhost, so a fixed list of loopback
+# origins cannot cover it. The regex is deliberately restricted to loopback and
+# the three RFC-1918 private ranges: it admits devices on the same network and
+# nothing from the public internet.
+LAN_ORIGIN_RE = (
+    r"http://("
+    r"localhost"
+    r"|127\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+    r"|10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+    r"|192\.168\.\d{1,3}\.\d{1,3}"
+    r"|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+    r")(:\d+)?"
+)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -53,10 +73,131 @@ app.add_middleware(
         "http://localhost:3001",
         "http://127.0.0.1:3001",
     ],
-    allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_origin_regex=LAN_ORIGIN_RE,
+    # Credentials are off because the platform does not use any. Authority is
+    # carried by a bearer token the client puts in a header deliberately, not
+    # by a cookie the browser attaches on its own. The combination this used to
+    # have -- credentials permitted against a pattern-matched origin -- is the
+    # one that turns any page on the local network into an authenticated
+    # client of this API.
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-FIG-Session",
+                   "X-Demo-Origin-IP"],
 )
+
+# ------------------------------------------------------------------- access
+#
+# The workbench answers questions about identifiable people: who paid whom,
+# from which handset, at which address, and why the platform thought it was
+# worth stopping. Until this gate existed every one of those answers was
+# readable by anything that could open a socket to the port -- and the CORS
+# policy above, which admits the whole private network so that a phone can
+# reach the payment app, meant that "anything on the LAN" was the real
+# audience.
+#
+# The default is therefore *closed*. Everything under `/api/` needs a signed-in
+# investigator unless it appears in one of the two sets below. That direction
+# matters more than the sets do: an endpoint added next month is protected
+# because nobody did anything, rather than exposed because somebody forgot. A
+# list of paths to protect fails open on the one that was overlooked; a list of
+# paths to exempt fails closed on it.
+#
+#: The companion payment app's own endpoints. These are not unauthenticated --
+#: they carry a wallet session in `X-FIG-Session`, checked inside each handler
+#: against the customer's own account -- but the credential is a customer's,
+#: not an investigator's, so the gate here must let them past to be checked
+#: there. Registration, sign-in and device linking are the three that cannot
+#: require a session, because they are how a session is obtained; they are rate
+#: limited instead.
+WALLET_PATHS = frozenset({
+    "/api/live/register",
+    "/api/live/login",
+    "/api/live/link",
+    "/api/live/me",
+    "/api/live/topup",
+    "/api/live/payees",
+    "/api/live/pay",
+    "/api/live/channels",
+    "/api/live/beneficiaries",
+})
+
+#: Genuinely public. `health` is what a container orchestrator polls before it
+#: has any credential at all; the investigator sign-in endpoints are how a
+#: credential is obtained; `investigator/status` reports one bit -- whether any
+#: account exists -- so that a sign-in page can tell a fresh installation from
+#: a wrong password instead of silently rejecting everything.
+PUBLIC_PATHS = frozenset({
+    "/api/health",
+    "/api/investigator/login",
+    "/api/investigator/logout",
+    "/api/investigator/status",
+})
+
+
+def _needs_investigator(path: str) -> bool:
+    if not path.startswith("/api/"):
+        return False
+    if path in PUBLIC_PATHS or path in WALLET_PATHS:
+        return False
+    return True
+
+
+@app.middleware("http")
+async def access_control(request: Request, call_next):
+    """Throttle every API call, and require a workbench session for most.
+
+    Written as middleware rather than as a dependency on each route for one
+    reason: a dependency protects the handlers somebody remembered to decorate,
+    and this protects the ones they did not.
+
+    Pre-flight requests pass through untouched. A browser sends `OPTIONS`
+    without the `Authorization` header precisely to ask whether it may send it,
+    so refusing the pre-flight for lacking the header makes every cross-origin
+    request fail with a CORS error that says nothing about the real cause.
+    """
+    path = request.url.path
+    if request.method == "OPTIONS" or not path.startswith("/api/"):
+        return await call_next(request)
+
+    tier = "credential" if path in (
+        "/api/investigator/login", "/api/live/login",
+        "/api/live/register", "/api/live/link",
+    ) else "read"
+    # The credential tier is counted inside the handlers, which also record
+    # that the throttle engaged; counting it twice here would halve the
+    # allowance without recording anything.
+    if tier == "read":
+        verdict = security.limiter("read").hit(security.client_key(request))
+        if not verdict.allowed:
+            return JSONResponse(
+                {"detail": f"too many requests; retry in {verdict.retry_after}s"},
+                status_code=429,
+                headers={"Retry-After": str(verdict.retry_after)},
+            )
+
+    if _needs_investigator(path):
+        store = live.get_store()
+        who = investigators.resolve(
+            store, investigators.bearer_token(request.headers.get("authorization")),
+        )
+        if who is None:
+            return JSONResponse(
+                {"detail": "sign in to the workbench to use this endpoint",
+                 "bootstrap_needed": investigators.bootstrap_needed(store)},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    response = await call_next(request)
+    for header, value in security.SECURITY_HEADERS.items():
+        response.headers.setdefault(header, value)
+    # Case material is not cached. A browser holding a copy of somebody's case
+    # file after the investigator has signed out is a copy nobody revoked.
+    for header, value in security.NO_STORE.items():
+        response.headers.setdefault(header, value)
+    return response
+
 
 # ---------------------------------------------------------------- app state
 _state: dict[str, Any] = {
@@ -66,6 +207,10 @@ _state: dict[str, Any] = {
     "profiles": None,
     "ip_cache": None,
 }
+
+
+investigators.configure(_state["db_path"])
+live.configure(_state["db_path"])
 
 
 def get_store() -> Store:
@@ -171,6 +316,7 @@ def api_queue(
     limit: int = Query(50, ge=1, le=500),
     band: str | None = None,
     q: str | None = None,
+    rule: str | None = None,
 ) -> JSONResponse:
     s = get_store()
     sql = """SELECT subject_id, priority_score, band, top_signals, corroboration,
@@ -185,6 +331,15 @@ def api_queue(
     if q:
         sql += " AND subject_id LIKE ?"
         params.append(f"%{q}%")
+    if rule:
+        # Accounts the rule is firing on, counted the same way /api/rules
+        # counts them, so the link from a rule's firing count lands on a queue
+        # of exactly that many accounts. Each analysis pass replaces every
+        # account's hits, so the table holds the current pass and nothing else.
+        sql += (" AND subject_id IN (SELECT subject_id FROM rule_hits "
+                "WHERE subject_type = 'account' AND rule_id = ? "
+                "AND contribution > 0)")
+        params.append(rule)
     sql += " ORDER BY priority_score DESC, subject_id LIMIT ?"
     params.append(limit)
 
@@ -553,14 +708,169 @@ def api_ip_cache_stats() -> JSONResponse:
     return JSONResponse(get_ip_cache(get_store()).summary())
 
 
+# ------------------------------------------------------- rules and policy
+@app.get("/api/rules")
+def api_rules() -> JSONResponse:
+    """Every rule and check the platform applies, in words.
+
+    An investigator looking at a held payment is owed the rule that held it
+    with its thresholds, not an identifier. Account rules come from
+    `rules.yaml`; payment-time checks from `fig.risk.catalogue`.
+    """
+    s = get_store()
+    engine = RuleEngine.load()
+    fires = {
+        r["rule_id"]: r["n"]
+        for r in s.query(
+            # Each analysis pass replaces every account's hits (RuleEngine.
+            # persist), so this is the current pass. `as_of_epoch` is per
+            # account, not per pass, and must not be used to pick one.
+            """SELECT rule_id, COUNT(DISTINCT subject_id) AS n FROM rule_hits
+               WHERE subject_type = 'account' AND contribution > 0
+               GROUP BY rule_id"""
+        )
+    }
+    rules = [
+        {
+            "rule_id": r.rule_id,
+            "version": r.version,
+            "name": r.name,
+            "component": r.component,
+            "severity": r.severity,
+            "contribution": r.contribution,
+            "conditions": r.describe(),
+            "suppressions": r.describe(r.suppressions),
+            "explanation": " ".join(r.explanation.split()),
+            "fires": int(fires.get(r.rule_id, 0)),
+        }
+        for r in engine.rules
+    ]
+    policy_cfg = SETTINGS.decision
+    return _envelope(
+        {
+            "ruleset_version": engine.version,
+            "thresholds": {"hold_at": policy_cfg.hold_at,
+                           "decline_at": policy_cfg.decline_at},
+            "rules": rules,
+            "checks": check_catalogue(),
+        },
+        s,
+    )
+
+
+@app.get("/api/policy")
+def api_policy() -> JSONResponse:
+    """The access policy as it is configured right now, and what it has done.
+
+    `vpn_detection` is reported rather than implied: without an
+    IPQualityScore key the platform recognises VPNs only from a bundled list,
+    and the page that shows this policy must be able to say so.
+    """
+    s = get_store()
+    cfg = access_policy.PolicyConfig.from_env()
+    provider = live.get_ip_cache(s).provider.name
+    since = int(time.time()) - 24 * 3600
+    blocks = {
+        code: int(s.scalar(
+            "SELECT COUNT(*) FROM txn_decisions WHERE decided_epoch >= ? "
+            "AND reasons LIKE ?", (since, f'%"policy:{code}"%')) or 0)
+        for code in POLICY_CODES
+    }
+    return _envelope(
+        {
+            **cfg.as_dict(),
+            "provider": provider,
+            "detection_source": ("cloudflare+" if cfg.trusted_proxy == "cloudflare"
+                                 else "") + provider,
+            "vpn_detection": ("FULL" if provider in access_policy.FULL_VPN_PROVIDERS
+                              else "LIMITED"),
+            "blocks_24h": blocks,
+        },
+        s,
+    )
+
+
+# ------------------------------------------------------------------ chains
+def _chain_view(s: Store, row: Any) -> dict[str, Any]:
+    """A stored chain, with each hop's phone, outcome and fired checks."""
+    body = json.loads(row["hops_json"])
+    hops = []
+    for h in body.get("hops", []):
+        tid = h.get("transaction_id")
+        decision = s.one(
+            "SELECT outcome FROM txn_decisions WHERE transaction_id=? "
+            "ORDER BY decided_epoch DESC LIMIT 1", (tid,)) if tid else None
+        checks = s.scalar(
+            "SELECT checks FROM txn_assessments WHERE transaction_id=? "
+            "ORDER BY rowid DESC LIMIT 1", (tid,)) if tid else None
+        device = s.one(
+            "SELECT platform, user_agent FROM app_device_attributes "
+            "WHERE device_id=?", (h.get("device_id"),)) if h.get("device_id") else None
+        label = None
+        if h.get("device_id"):
+            kind = (device["platform"] if device and device["platform"] else "phone")
+            label = f"{kind} {h['device_id'][-6:]}"
+        hops.append({
+            "transaction_id": tid,
+            "src": h["src"],
+            "dst": h["dst"],
+            "amount_paise": h["amount_paise"],
+            "at": epoch_to_iso(h["ts_epoch"]),
+            "device_id": h.get("device_id"),
+            "device_label": label,
+            "method": h.get("method"),
+            "outcome": decision["outcome"] if decision else None,
+            "fired": [c["code"] for c in json.loads(checks or "[]") if c["fired"]],
+        })
+    last = s.one(
+        "SELECT outcome FROM txn_decisions WHERE transaction_id=? "
+        "ORDER BY decided_epoch DESC LIMIT 1", (row["transaction_id"],))
+    return {
+        "chain_id": row["chain_id"],
+        "transaction_id": row["transaction_id"],
+        "length": row["length"],
+        "total_paise": row["total_paise"],
+        "first_at": epoch_to_iso(row["first_epoch"]),
+        "last_at": epoch_to_iso(row["last_epoch"]),
+        "outcome": last["outcome"] if last else None,
+        "added_hops": body.get("added_hops", 0),
+        "shared_phone": body.get("shared_phone", False),
+        "truncated": body.get("truncated", False),
+        "hops": hops,
+    }
+
+
+@app.get("/api/chains")
+def api_chains(limit: int = Query(25, ge=1, le=200)) -> JSONResponse:
+    s = get_store()
+    rows = s.query("SELECT * FROM mule_chains ORDER BY last_epoch DESC LIMIT ?",
+                   (limit,))
+    return _envelope({"chains": [_chain_view(s, r) for r in rows]}, s)
+
+
+@app.get("/api/chains/{chain_id}")
+def api_chain(chain_id: str) -> JSONResponse:
+    s = get_store()
+    row = s.one("SELECT * FROM mule_chains WHERE chain_id=?", (chain_id,))
+    if row is None:
+        raise HTTPException(404, f"no chain {chain_id}")
+    return _envelope(_chain_view(s, row), s)
+
+
 @app.get("/api/health")
 def api_health() -> dict[str, Any]:
     s = get_store()
+    # The projection's distance from its ceiling is reported here rather than
+    # only enforced at build time. A limit whose approach is invisible is one
+    # that gets discovered by reaching it, during a demonstration, on the
+    # largest database anybody has yet built.
+    projection = _state["graph"].size() if _state["graph"] is not None else None
     return {
         "ok": True,
         "db": _state["db_path"],
         "graph_cached": _state["graph"] is not None,
         "graph_build_seconds": _state["graph_built_at"],
+        "projection": projection,
         "transactions": s.count("transactions"),
     }
 
@@ -575,6 +885,38 @@ if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+# --------------------------------------------------------------- payment app
+# The companion payment application is served from this same process, on this
+# same origin, rather than from a second dev server. That is not laziness: a
+# phone on the local network then reaches the app and the API at one address,
+# so there is no CORS exception to grant, no second port to open, and the
+# address the server reads off the socket is genuinely the address the payment
+# was made from.
+@app.get("/app", include_in_schema=False)
+def payapp_index() -> FileResponse:
+    return FileResponse(PAYAPP_DIR / "index.html")
+
+
+if PAYAPP_DIR.exists():
+    app.mount("/payapp", StaticFiles(directory=PAYAPP_DIR), name="payapp")
+
+# The live acquisition endpoints the companion payment app calls. They share
+# this app, and therefore this CORS policy and this database, rather than
+# running as a second service: the app is a client of the platform, not a
+# separate system that has to be reconciled with it.
+app.include_router(live.router)
+
+# Workbench identity. Sign-in, sign-out, and the accounts that
+# `txn_reviews.reviewer_id` now refers to.
+app.include_router(investigators.router)
+
+# FigPay logins issued by a supervisor for accounts that already exist, so a
+# phone can operate an account the platform is investigating.
+app.include_router(app_logins.router)
+
+
 def configure(db_path: str) -> None:
     _state["db_path"] = db_path
+    live.configure(db_path)
+    investigators.configure(db_path)
     invalidate()

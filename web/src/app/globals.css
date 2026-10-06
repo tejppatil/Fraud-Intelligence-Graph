@@ -1,44 +1,131 @@
 @import "tailwindcss";
 
-/* Fraud Intelligence Graph design tokens.
-   Priority bands are never encoded by colour alone: every band renders with a
-   text label and a shape marker, because red/green encoding fails for a
-   significant fraction of users. */
-@theme {
-  --color-bg: #0f1419;
-  --color-panel: #161c24;
-  --color-panel2: #1c242e;
-  --color-line: #2a343f;
-  --color-ink: #e6edf3;
-  --color-muted: #8b98a5;
-  --color-dim: #5c6b7a;
+/* ===========================================================================
+   VIGILO design system — light theme.
 
-  --color-accent: #4a9eff;
-  --color-money: #4a9eff;
-  --color-device: #ff8c42;
-  --color-addr: #b57edc;
-  --color-ok: #4ade80;
+   Colour is semantic here, never decorative. Status pills, severity bands and
+   KPI meters carry colour because the colour means something; everything else
+   is slate text on a plain surface with hairline rules. The band and action
+   markers (shape + label) stay regardless, because red/green encoding fails for
+   a significant fraction of readers and a colour-only signal is not a signal.
+   =========================================================================== */
 
-  --color-crit: #ff4d4d;
-  --color-high: #ff8c42;
-  --color-elev: #ffd166;
-  --color-mod: #6ba3d6;
-  --color-low: #5c6b7a;
+:root {
+  --page: #f4f6f9;
+  --surface: #ffffff;
+  --sunken: #f8fafc;
+  --raised: #f1f5f9;
 
-  --font-mono: "SF Mono", "Cascadia Mono", Consolas, "Roboto Mono", ui-monospace,
-    monospace;
+  --border: #e2e8f0;
+  --hair: #f1f5f9;
+
+  --text: #0f172a;
+  --muted: #64748b;
+  --faint: #94a3b8;
+
+  --accent: #2563eb;
+  --crit: #dc2626;
+  --high: #ea580c;
+  --med: #d97706;
+  --ok: #16a34a;
+
+  --crit-soft: #fef2f2;
+  --crit-line: #fecaca;
+  --high-soft: #fff7ed;
+  --high-line: #fed7aa;
+  --med-soft: #fffbeb;
+  --med-line: #fde68a;
+  --ok-soft: #f0fdf4;
+  --ok-line: #bbf7d0;
+  --accent-soft: #eff6ff;
+  --accent-line: #bfdbfe;
+
+  /* Cross-modal edge colours. These are the one place a hue is load-bearing
+     outside status: the network graph draws money, shared-device and
+     shared-address edges, and they must be told apart at a glance. */
+  --money: #2563eb;
+  --device: #ea580c;
+  --addr: #7c3aed;
+
+  --shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
 }
 
+/* ---------------------------------------------------------------- aliases
+   The components in this app were written against an older set of names. They
+   are kept as aliases onto the VIGILO tokens rather than renamed across every
+   file: a sweeping rename would touch hundreds of lines for no behavioural
+   gain and would make the theme change hard to review. New work should use the
+   VIGILO names directly.
+
+   The five band colours map onto four VIGILO severities plus the accent.
+   MODERATE takes the accent blue rather than a fifth hue, because it means
+   "worth noting" rather than "worse than elevated", and LOW is deliberately
+   the faintest thing on the page. */
+:root {
+  --color-bg: var(--page);
+  --color-panel: var(--surface);
+  --color-panel2: var(--raised);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-dim: var(--faint);
+
+  --color-accent: var(--accent);
+  --color-money: var(--money);
+  --color-device: var(--device);
+  --color-addr: var(--addr);
+  --color-ok: var(--ok);
+
+  --color-crit: var(--crit);
+  --color-high: var(--high);
+  --color-elev: var(--med);
+  --color-mod: var(--accent);
+  --color-low: var(--faint);
+}
+
+/* The three faces are declared by `next/font` in layout.tsx, which self-hosts
+   them and sets --font-display / --font-body / --font-mono on <html>. This
+   block only tells Tailwind those variables exist, so `font-mono` and friends
+   resolve to them. */
+@theme inline {
+  --font-display: var(--font-display), system-ui, sans-serif;
+  --font-body: var(--font-body), system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, monospace;
+}
+
+/* ------------------------------------------------------------------- base */
 html,
 body {
-  background: var(--color-bg);
-  color: var(--color-ink);
+  background: var(--page);
+  color: var(--text);
 }
 
 body {
-  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-body);
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+code,
+kbd,
+samp {
+  font-family: var(--font-mono);
+}
+
+/* Colour is not the only thing carrying focus, and a keyboard user gets the
+   same ring everywhere rather than whatever each browser decides. */
+:where(a, button, input, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 ::-webkit-scrollbar {
@@ -46,25 +133,88 @@ body {
   height: 10px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--color-bg);
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-line);
+  background: var(--border);
   border-radius: 5px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-dim);
+  background: var(--faint);
+}
+
+/* ------------------------------------------------------------- primitives */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 3px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.pill-crit { background: var(--crit-soft); color: var(--crit); border-color: var(--crit-line); }
+.pill-high { background: var(--high-soft); color: var(--high); border-color: var(--high-line); }
+.pill-med  { background: var(--med-soft);  color: var(--med);  border-color: var(--med-line); }
+.pill-ok   { background: var(--ok-soft);   color: var(--ok);   border-color: var(--ok-line); }
+.pill-info { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+.pill-mute { background: var(--sunken); color: var(--muted); border-color: var(--border); }
+
+.kpi-value {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.kpi-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+/* Figures that sit in a column must line up, or a reader compares them by
+   width instead of by value. */
+.tnum {
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes fig-pulse {
   0%,
   100% {
-    opacity: 0.45;
+    opacity: 0.4;
   }
   50% {
     opacity: 1;
   }
 }
 .fig-pulse {
-  animation: fig-pulse 1.4s ease-in-out infinite;
+  animation: fig-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fig-pulse {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }
