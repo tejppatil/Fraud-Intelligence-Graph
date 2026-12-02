@@ -12,7 +12,6 @@ It does not only investigate. It **authorises**: every payment is ruled on befor
 moves, and the platform can stop it.
 
 **Tejas Prakash Patil** · <tppatil397@gmail.com>
-Minor project, Department of Computer Engineering.
 
 ---
 
@@ -885,7 +884,6 @@ trigger calls. Identical enforcement, different syntax.
 ## Quick start
 
 ```bash
-cd "D:/Minor Project/Main Project"
 python -m fig.cli init --force
 python -m fig.cli generate --seed 20260819 --accounts 4000 --days 21
 python -m fig.cli ingest
@@ -965,7 +963,7 @@ Interface commitments carried over from the design and visible in the UI:
 ### Real access-log analysis
 
 ```bash
-python -m fig.cli --db data/intel.db load-intel "D:/Minor Project/Og Data"
+python -m fig.cli --db data/intel.db load-intel "D:/Project/Og Data"
 python -m fig.cli --db data/intel.db intel
 ```
 
